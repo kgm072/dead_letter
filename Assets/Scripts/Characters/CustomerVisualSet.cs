@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using DeadLetter.Atmosphere;
 using UnityEngine;
 
 namespace DeadLetter.Characters
@@ -22,6 +23,8 @@ namespace DeadLetter.Characters
             public string customerId;
             [Tooltip("FBX 모델 또는 프리팹")]
             public GameObject model;
+            [Tooltip("모델 전체에 입힐 재질 (URP Lit). 비어 있으면 FBX 재질에 baseMap만 덮어쓴다.")]
+            public Material material;
             [Tooltip("모델 전체에 입힐 텍스처 (Base Map)")]
             public Texture2D baseMap;
             [Tooltip("눈 감은 텍스처. 비워 두면 깜빡이지 않는다 (인형탈)")]
@@ -30,6 +33,16 @@ namespace DeadLetter.Characters
             [Min(0.3f)] public float height = 1.72f;
             [Tooltip("방향이 틀어져 보이면 여기서 돌린다 (도)")]
             public float extraYaw;
+            [Tooltip("T포즈에서 팔을 내리는 각도. 리깅 가중치가 나쁜 모델은 크게 내리면 옷이 찢어져 보이므로 줄인다.")]
+            [Range(0f, 88f)] public float armDownAngle = 74f;
+            [Tooltip("반대쪽 다리/팔 뼈에 잘못 묶인 정점을 자동으로 고친다")]
+            public bool repairSkinWeights = true;
+            [Tooltip("Human: 사람처럼 걷기 / Waddle: 인형탈처럼 뒤뚱뒤뚱")]
+            public CustomerProceduralAnimator.MotionStyle motionStyle = CustomerProceduralAnimator.MotionStyle.Human;
+            [Tooltip("손바닥이 아래(바닥)를 보게 한다 (인형탈)")]
+            public bool palmDown;
+            [Tooltip("T포즈에서 손바닥이 향하는 방향 (x=몸 바깥, y=위, z=앞)")]
+            public Vector3 palmNormalHint = new(0f, -1f, 0f);
         }
 
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
@@ -97,7 +110,25 @@ namespace DeadLetter.Characters
                 col.enabled = false; // 상호작용 판정은 NPC 루트의 캡슐 콜라이더가 담당
 
             Renderer[] renderers = currentInstance.GetComponentsInChildren<Renderer>(true);
-            ApplyTexture(renderers, entry.baseMap);
+            foreach (Renderer r in renderers)
+            {
+                if (entry.material != null)
+                {
+                    // FBX에서 온 재질(3ds Max Physical 등)은 셰이더가 제각각이라 URP Lit 재질로 통일한다
+                    Material[] mats = new Material[Mathf.Max(1, r.sharedMaterials.Length)];
+                    for (int i = 0; i < mats.Length; i++) mats[i] = entry.material;
+                    r.sharedMaterials = mats;
+                }
+                if (r is SkinnedMeshRenderer smr)
+                {
+                    if (entry.repairSkinWeights)
+                        CustomerSkinRepair.Repair(smr);
+                    smr.updateWhenOffscreen = true;   // 크기/애니메이션 변경 후 일부가 사라지는 현상 방지
+                    smr.quality = SkinQuality.Bone4;
+                }
+            }
+            if (entry.material == null)
+                ApplyTexture(renderers, entry.baseMap);
 
             // 1) 크기: 메시 실제 높이를 목표 키에 맞춘다
             Bounds bounds = MeasureBounds(currentInstance);
@@ -123,6 +154,9 @@ namespace DeadLetter.Characters
             CustomerProceduralAnimator anim = currentInstance.GetComponent<CustomerProceduralAnimator>();
             if (anim == null)
                 anim = currentInstance.AddComponent<CustomerProceduralAnimator>();
+            anim.ArmDownAngle = entry.armDownAngle;
+            anim.Style = entry.motionStyle;
+            anim.SetPalmDown(entry.palmDown, entry.palmNormalHint);
             anim.Initialize(transform, entry.height, talkingQuery, GroundHeightAt);
 
             // 5) 눈 깜빡임 (눈 감은 텍스처가 있는 캐릭터만)
@@ -133,6 +167,9 @@ namespace DeadLetter.Characters
                     blink = currentInstance.AddComponent<CustomerBlink>();
                 blink.Initialize(renderers, entry.baseMap, entry.eyesClosedMap);
             }
+
+            // 공포 분위기(텍스처 색 그대로 + 어둠) 재질로 바로 변환
+            HorrorAtmosphere.ApplyTo(currentInstance, true);
         }
 
         public void Hide()
@@ -217,7 +254,7 @@ namespace DeadLetter.Characters
                 return;
 
             bool markerFound = false;
-            foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Include))
             {
                 if (!t.name.StartsWith(FloorMarkerPrefix, StringComparison.Ordinal)) continue;
                 string value = t.name.Substring(FloorMarkerPrefix.Length).TrimEnd('m', ' ');
@@ -229,7 +266,7 @@ namespace DeadLetter.Characters
                 break;
             }
 
-            foreach (MeshRenderer r in FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            foreach (MeshRenderer r in FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude))
             {
                 if (!r.enabled) continue;
                 if (Array.IndexOf(VisualFloorMeshNames, r.gameObject.name) < 0) continue;
@@ -262,40 +299,71 @@ namespace DeadLetter.Characters
         }
 
         /// <summary>
-        /// 현재 포즈의 실제 정점으로 월드 경계 상자를 잰다. 비활성 상태에서도 동작한다.
+        /// 현재 뼈 위치 기준으로 실제 스키닝된 정점의 월드 경계 상자를 직접 계산한다.
+        /// (BakeMesh의 스케일 처리 방식에 영향받지 않음. 3ds Max Biped 모델 크기 오류 수정)
         /// </summary>
         private static Bounds MeasureBounds(GameObject root)
         {
             bool has = false;
             Bounds result = default;
-            Mesh baked = new Mesh();
+
+            void Add(Vector3 p)
+            {
+                if (!has) { result = new Bounds(p, Vector3.zero); has = true; }
+                else result.Encapsulate(p);
+            }
+
             foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
             {
-                Vector3[] verts;
-                Matrix4x4 m;
                 if (renderer is SkinnedMeshRenderer smr && smr.sharedMesh != null)
                 {
-                    smr.BakeMesh(baked, true);
-                    verts = baked.vertices;
-                    Transform t = smr.transform;
-                    m = Matrix4x4.TRS(t.position, t.rotation, Vector3.one);
+                    Mesh mesh = smr.sharedMesh;
+                    Transform[] bones = smr.bones;
+                    if (mesh.isReadable && bones != null && bones.Length > 0)
+                    {
+                        Vector3[] verts = mesh.vertices;
+                        BoneWeight[] weights = mesh.boneWeights;
+                        Matrix4x4[] bindposes = mesh.bindposes;
+                        if (weights.Length == verts.Length && bindposes.Length >= bones.Length)
+                        {
+                            Matrix4x4 fallback = smr.transform.localToWorldMatrix;
+                            Matrix4x4[] skin = new Matrix4x4[bones.Length];
+                            for (int i = 0; i < bones.Length; i++)
+                                skin[i] = bones[i] != null ? bones[i].localToWorldMatrix * bindposes[i] : fallback;
+
+                            for (int v = 0; v < verts.Length; v++)
+                            {
+                                BoneWeight w = weights[v];
+                                Vector3 p = Vector3.zero;
+                                float total = 0f;
+                                Accumulate(ref p, ref total, skin, w.boneIndex0, w.weight0, verts[v]);
+                                Accumulate(ref p, ref total, skin, w.boneIndex1, w.weight1, verts[v]);
+                                Accumulate(ref p, ref total, skin, w.boneIndex2, w.weight2, verts[v]);
+                                Accumulate(ref p, ref total, skin, w.boneIndex3, w.weight3, verts[v]);
+                                Add(total > 0.0001f ? p / total : fallback.MultiplyPoint3x4(verts[v]));
+                            }
+                            continue;
+                        }
+                    }
+                    // 정점을 읽을 수 없으면 렌더러 경계로 대신한다
+                    Bounds b = smr.bounds;
+                    Add(b.min); Add(b.max);
                 }
                 else if (renderer is MeshRenderer && renderer.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null && mf.sharedMesh.isReadable)
                 {
-                    verts = mf.sharedMesh.vertices;
-                    m = renderer.transform.localToWorldMatrix;
-                }
-                else continue;
-
-                for (int i = 0; i < verts.Length; i++)
-                {
-                    Vector3 p = m.MultiplyPoint3x4(verts[i]);
-                    if (!has) { result = new Bounds(p, Vector3.zero); has = true; }
-                    else result.Encapsulate(p);
+                    Matrix4x4 m = renderer.transform.localToWorldMatrix;
+                    foreach (Vector3 v in mf.sharedMesh.vertices)
+                        Add(m.MultiplyPoint3x4(v));
                 }
             }
-            if (Application.isPlaying) Destroy(baked); else DestroyImmediate(baked);
             return result;
+        }
+
+        private static void Accumulate(ref Vector3 p, ref float total, Matrix4x4[] skin, int index, float weight, Vector3 vertex)
+        {
+            if (weight <= 0f || index < 0 || index >= skin.Length) return;
+            p += skin[index].MultiplyPoint3x4(vertex) * weight;
+            total += weight;
         }
     }
 }

@@ -20,13 +20,19 @@ namespace DeadLetter.EditorTools
         private const string CustomerObjectName = "Test Mascot Customer";
         private const string CharacterRoot = "Assets/Art/Characters";
 
-        private static readonly (string id, string name, float height)[] CustomerTypes =
+        // true: 손님 캐릭터를 조명 영향 없이 텍스처에 그린 색 그대로 보여준다 (URP Unlit).
+        // false: 조명을 받는 일반 재질 (URP Lit).
+        private const bool CharactersUnlit = true;
+
+        // armDown: 팔 내리는 각도. 모범생은 가중치를 다시 계산한 FBX로 교체해서 다른 사람 캐릭터와 같은 74도.
+        // 인형탈은 Biped 뼈대 + 팔 가중치가 손에 몰려 있어서 전용 '뒤뚱 걷기'(Waddle)를 쓰고 팔은 40도만 내린다.
+        private static readonly (string id, string name, float height, float armDown)[] CustomerTypes =
         {
-            ("mascot", "Mascot", 1.95f),                // 인형탈
-            ("drunk_driver", "OfficeWorker", 1.75f),    // 직장인 (음주운전)
-            ("model_student", "Student", 1.66f),        // 학생 (모범생)
-            ("bad_construction", "Laborer", 1.74f),     // 노동자 (부실공사)
-            ("troublemaker", "Drowned", 1.70f),         // 익사자
+            ("mascot", "Mascot", 1.70f, 40f),                // 인형탈 (뒤뚱 걷기)
+            ("drunk_driver", "OfficeWorker", 1.75f, 74f),    // 직장인 (음주운전)
+            ("model_student", "Student", 1.66f, 74f),        // 학생 (모범생, 가중치 다시 계산한 모델)
+            ("bad_construction", "Laborer", 1.74f, 74f),     // 노동자 (부실공사)
+            ("troublemaker", "Drowned", 1.70f, 74f),         // 익사자
         };
 
         private struct CustomerAsset
@@ -34,9 +40,11 @@ namespace DeadLetter.EditorTools
             public int day;
             public string id;
             public float height;
+            public float armDown;
             public string modelPath;
             public string baseMapPath;
             public string closedMapPath;
+            public string materialPath;
         }
 
         private static IEnumerable<CustomerAsset> Customers()
@@ -51,16 +59,22 @@ namespace DeadLetter.EditorTools
                         day = day,
                         id = c.id,
                         height = c.height,
+                        // 3일차 모범생은 외투가 넓어서 팔을 74도로 내리면 소매가 옆구리를 뚫는다 → 63도
+                        armDown = (day == 3 && c.id == "model_student") ? 63f : c.armDown,
                         modelPath = $"{folder}/Day{day}_{c.name}.fbx",
                         baseMapPath = $"{folder}/Day{day}_{c.name}_BaseMap.png",
                         closedMapPath = $"{folder}/Day{day}_{c.name}_BaseMap_EyesClosed.png",
+                        materialPath = $"{folder}/Materials/Day{day}_{c.name}.mat",
                     };
                 }
             }
         }
 
         [MenuItem("Tools/DEAD LETTER/Characters/Setup Customers (DAY 1-3)")]
-        public static void Setup()
+        public static void Setup() => Run(true);
+
+        /// <summary>interactive=false: 대화상자 없이 실행 (자동 설정용). 성공하면 true.</summary>
+        public static bool Run(bool interactive)
         {
             List<string> report = new();
 
@@ -105,24 +119,27 @@ namespace DeadLetter.EditorTools
                 }
                 if (AssetDatabase.LoadAssetAtPath<Texture2D>(c.baseMapPath) == null)
                     report.Add($"  [텍스처 없음] {c.baseMapPath}");
+                else if (CreateOrUpdateMaterial(c) == null)
+                    report.Add($"  [재질 생성 실패] {c.materialPath}");
             }
 
             // 2) 씬의 손님 NPC에 연결
             Scene scene = SceneManager.GetActiveScene();
             if (scene.path != ScenePath)
             {
-                if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
-                    return;
+                if (interactive ? !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo() : scene.isDirty)
+                    return false;
                 scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             }
 
-            TestCustomerNPC npc = Object.FindObjectsByType<TestCustomerNPC>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+            TestCustomerNPC npc = Object.FindObjectsByType<TestCustomerNPC>(FindObjectsInactive.Include)
                 .FirstOrDefault(n => n.gameObject.name == CustomerObjectName)
-                ?? Object.FindObjectsByType<TestCustomerNPC>(FindObjectsInactive.Include, FindObjectsSortMode.None).FirstOrDefault();
+                ?? Object.FindObjectsByType<TestCustomerNPC>(FindObjectsInactive.Include).FirstOrDefault();
             if (npc == null)
             {
-                EditorUtility.DisplayDialog("DAY 1-3 Customers", $"씬에서 TestCustomerNPC를 찾지 못했습니다.\n{ScenePath}", "확인");
-                return;
+                if (interactive)
+                    EditorUtility.DisplayDialog("DAY 1-3 Customers", $"씬에서 TestCustomerNPC를 찾지 못했습니다.\n{ScenePath}", "확인");
+                return false;
             }
 
             CustomerVisualSet visualSet = npc.GetComponent<CustomerVisualSet>();
@@ -174,7 +191,61 @@ namespace DeadLetter.EditorTools
             report.Add($"손님 NPC '{npc.name}'에 모델 {index}개, 그레이박스 부품 {p}개 연결");
             string text = string.Join("\n", report);
             Debug.Log("[CustomerCharacterSetup]\n" + text);
-            EditorUtility.DisplayDialog("DAY 1-3 Customers", text, "확인");
+            if (interactive)
+                EditorUtility.DisplayDialog("DAY 1-3 Customers", text, "확인");
+            return true;
+        }
+
+        /// <summary>
+        /// 캐릭터마다 URP Lit 재질을 하나씩 만든다 (FBX 재질 대신 사용).
+        /// 인형탈 FBX는 3ds Max Physical 재질이라 텍스처 슬롯 이름이 달라서 텍스처가 안 들어갔었다.
+        /// </summary>
+        private static Material CreateOrUpdateMaterial(CustomerAsset c)
+        {
+            // 단색(flat) 텍스처는 압축하면 경계가 뭉개지므로 고품질 압축(BC7)으로 가져온다
+            foreach (string texPath in new[] { c.baseMapPath, c.closedMapPath })
+            {
+                if (AssetImporter.GetAtPath(texPath) is TextureImporter ti &&
+                    (ti.textureCompression != TextureImporterCompression.CompressedHQ || !ti.sRGBTexture))
+                {
+                    ti.textureCompression = TextureImporterCompression.CompressedHQ;
+                    ti.sRGBTexture = true;
+                    ti.SaveAndReimport();
+                }
+            }
+
+            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(c.baseMapPath);
+            if (tex == null) return null;
+
+            Shader lit = Shader.Find(CharactersUnlit ? "Universal Render Pipeline/Unlit" : "Universal Render Pipeline/Lit");
+            if (lit == null) return null;
+
+            string folder = System.IO.Path.GetDirectoryName(c.materialPath)?.Replace('\\', '/');
+            if (!string.IsNullOrEmpty(folder) && !AssetDatabase.IsValidFolder(folder))
+            {
+                string parent = System.IO.Path.GetDirectoryName(folder)?.Replace('\\', '/');
+                AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(folder));
+            }
+
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(c.materialPath);
+            if (mat == null)
+            {
+                mat = new Material(lit);
+                AssetDatabase.CreateAsset(mat, c.materialPath);
+            }
+            mat.shader = lit;
+            mat.SetTexture("_BaseMap", tex);
+            mat.SetTexture("_MainTex", tex);
+            mat.SetColor("_BaseColor", Color.white);
+            mat.SetColor("_Color", Color.white);
+            mat.SetFloat("_Smoothness", 0.12f);
+            mat.SetFloat("_Metallic", 0f);
+            // 양면 렌더링: 얇은 옷자락/찢어진 천 조각이 뒤에서 보면 구멍처럼 사라지지 않도록
+            mat.SetFloat("_Cull", 0f);
+            mat.doubleSidedGI = true;
+            EditorUtility.SetDirty(mat);
+            AssetDatabase.SaveAssets();
+            return mat;
         }
 
         private static void FillEntry(SerializedProperty e, CustomerAsset c, GameObject model)
@@ -182,10 +253,21 @@ namespace DeadLetter.EditorTools
             e.FindPropertyRelative("day").intValue = c.day;
             e.FindPropertyRelative("customerId").stringValue = c.id;
             e.FindPropertyRelative("model").objectReferenceValue = model;
+            e.FindPropertyRelative("material").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>(c.materialPath);
             e.FindPropertyRelative("baseMap").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Texture2D>(c.baseMapPath);
             e.FindPropertyRelative("eyesClosedMap").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Texture2D>(c.closedMapPath);
             e.FindPropertyRelative("height").floatValue = c.height;
             e.FindPropertyRelative("extraYaw").floatValue = 0f;
+            e.FindPropertyRelative("armDownAngle").floatValue = c.armDown;
+            e.FindPropertyRelative("repairSkinWeights").boolValue = true;
+            // 인형탈: 손바닥(발바닥 패드)이 아래를 보게. T포즈에서 패드는 앞-아래(0, -0.55, 0.84)를 본다.
+            e.FindPropertyRelative("palmDown").boolValue = c.id == "mascot";
+            e.FindPropertyRelative("palmNormalHint").vector3Value = c.id == "mascot"
+                ? new Vector3(0f, -0.55f, 0.84f)
+                : new Vector3(0f, -1f, 0f);
+            e.FindPropertyRelative("motionStyle").enumValueIndex = c.id == "mascot"
+                ? (int)CustomerProceduralAnimator.MotionStyle.Waddle
+                : (int)CustomerProceduralAnimator.MotionStyle.Human;
         }
 
         [MenuItem("Tools/DEAD LETTER/Characters/Preview Customers In Scene View")]

@@ -11,6 +11,17 @@ namespace DeadLetter.Characters
     [DisallowMultipleComponent]
     public sealed class CustomerProceduralAnimator : MonoBehaviour
     {
+        public enum MotionStyle
+        {
+            [Tooltip("사람: 팔다리를 앞뒤로 흔들며 걷기")] Human,
+            [Tooltip("인형탈: 팔다리는 조금만 움직이고 몸을 좌우로 흔들며 뒤뚱뒤뚱 걷기")] Waddle
+        }
+
+        [Header("동작 방식")]
+        [SerializeField] private MotionStyle style = MotionStyle.Human;
+        [Tooltip("뒤뚱거릴 때 몸이 좌우로 기우는 각도")]
+        [SerializeField, Range(0f, 20f)] private float waddleRoll = 8f;
+
         [Header("움직임 감지")]
         [Tooltip("이동 속도를 잴 기준 Transform. 비워 두면 부모를 쓴다.")]
         [SerializeField] private Transform motionSource;
@@ -29,6 +40,14 @@ namespace DeadLetter.Characters
         [SerializeField, Range(0f, 88f)] private float armDownAngle = 74f;
         [SerializeField, Range(0f, 40f)] private float idleElbowBend = 12f;
         [SerializeField, Range(0f, 6f)] private float breathAngle = 1.6f;
+        [Tooltip("팔을 비틀어 엄지가 앞을 향하게(손바닥이 허벅지 쪽을 보게) 하는 정도. 0이면 T포즈 방향 그대로.")]
+        [SerializeField, Range(0f, 1f)] private float palmInward = 1f;
+        [Tooltip("켜면 손바닥이 아래(바닥)를 보게 한다. 끄면 엄지가 앞을 향하게(손바닥이 몸 쪽) 한다.")]
+        [SerializeField] private bool palmDown;
+        [Tooltip("T포즈에서 손바닥이 향하는 방향 (x=몸 바깥, y=위, z=앞). 손바닥 아래 모드에서 사용.")]
+        [SerializeField] private Vector3 palmNormalHint = new(0f, -1f, 0f);
+
+        private Vector3 leftPalmLocal, rightPalmLocal; // 손 뼈 로컬 공간의 손바닥 방향
 
         [Header("대화")]
         [SerializeField, Range(0f, 15f)] private float talkNodAngle = 4f;
@@ -39,6 +58,7 @@ namespace DeadLetter.Characters
             Hips, Spine, Chest, UpperChest, Neck, Head,
             LUpperArm, LLowerArm, LHand, RUpperArm, RLowerArm, RHand,
             LUpperLeg, LLowerLeg, LFoot, LToes, RUpperLeg, RLowerLeg, RFoot, RToes,
+            LThumb, RThumb,
             Count
         }
 
@@ -49,7 +69,8 @@ namespace DeadLetter.Characters
             HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand,
             HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand,
             HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes,
-            HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, HumanBodyBones.RightToes
+            HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, HumanBodyBones.RightToes,
+            HumanBodyBones.LeftThumbProximal, HumanBodyBones.RightThumbProximal
         };
 
         // 같은 순서. 여러 후보 이름은 '|'로 구분.
@@ -74,7 +95,9 @@ namespace DeadLetter.Characters
             "Right_UpperLeg|Bip001 R Thigh|mixamorig:RightUpLeg",
             "Right_LowerLeg|Bip001 R Calf|mixamorig:RightLeg",
             "Right_Foot|Bip001 R Foot|mixamorig:RightFoot",
-            "Right_Toes|Bip001 R Toe0|mixamorig:RightToeBase"
+            "Right_Toes|Bip001 R Toe0|mixamorig:RightToeBase",
+            "Left_ThumbProximal|Bip001 L Finger0|mixamorig:LeftHandThumb1",
+            "Right_ThumbProximal|Bip001 R Finger0|mixamorig:RightHandThumb1"
         };
 
         private readonly Transform[] bones = new Transform[(int)B.Count];
@@ -106,6 +129,25 @@ namespace DeadLetter.Characters
         private static readonly int TalkingParam = Animator.StringToHash("Talking");
 
         public bool IsReady => initialized;
+
+        public MotionStyle Style
+        {
+            get => style;
+            set => style = value;
+        }
+
+        public void SetPalmDown(bool enabled, Vector3 bindPalmNormalHint)
+        {
+            palmDown = enabled;
+            if (bindPalmNormalHint.sqrMagnitude > 1e-6f)
+                palmNormalHint = bindPalmNormalHint.normalized;
+        }
+
+        public float ArmDownAngle
+        {
+            get => armDownAngle;
+            set => armDownAngle = Mathf.Clamp(value, 0f, 88f);
+        }
 
         /// <summary>
         /// 모델 배치(크기, 방향, 바닥 맞춤)가 끝난 뒤 호출한다.
@@ -155,20 +197,18 @@ namespace DeadLetter.Characters
             bool human = animator != null && animator.avatar != null && animator.avatar.isValid && animator.avatar.isHuman;
             for (int i = 0; i < bones.Length; i++)
             {
+                // 뼈 이름으로 먼저 찾는다 (휴머노이드 자동 매핑이 틀리는 모델이 있어서)
                 Transform found = null;
-                if (human)
-                    found = animator.GetBoneTransform(HumanMap[i]);
-                if (found == null)
+                foreach (string candidate in NameMap[i].Split('|'))
                 {
-                    foreach (string candidate in NameMap[i].Split('|'))
+                    foreach (Transform t in all)
                     {
-                        foreach (Transform t in all)
-                        {
-                            if (t.name == candidate) { found = t; break; }
-                        }
-                        if (found != null) break;
+                        if (t.name == candidate) { found = t; break; }
                     }
+                    if (found != null) break;
                 }
+                if (found == null && human)
+                    found = animator.GetBoneTransform(HumanMap[i]);
                 bones[i] = found;
             }
         }
@@ -195,6 +235,13 @@ namespace DeadLetter.Characters
 
             leftToeBindLocal = BoneDirLocal(B.LFoot, B.LToes, -up * 0.3f + forward);
             rightToeBindLocal = BoneDirLocal(B.RFoot, B.RToes, -up * 0.3f + forward);
+
+            // T포즈에서의 손바닥 방향을 손 뼈 로컬 공간에 저장 (힌트: x=몸 바깥, y=위, z=앞)
+            Vector3 h = palmNormalHint;
+            if (bones[(int)B.LHand] != null)
+                leftPalmLocal = bones[(int)B.LHand].InverseTransformDirection((-right * h.x + up * h.y + forward * h.z).normalized);
+            if (bones[(int)B.RHand] != null)
+                rightPalmLocal = bones[(int)B.RHand].InverseTransformDirection((right * h.x + up * h.y + forward * h.z).normalized);
         }
 
         private Vector3 BoneDirLocal(B from, B to, Vector3 fallbackWorld)
@@ -293,8 +340,15 @@ namespace DeadLetter.Characters
             float s = Mathf.Sin(phase);
             float c = Mathf.Cos(phase);
 
-            // 2) 몸통: 숨쉬기 + 걸을 때 약간 앞으로 + 대화 시 고개 끄덕임
             float breath = Mathf.Sin(t * 1.7f) * breathAngle;
+            if (style == MotionStyle.Waddle)
+            {
+                PoseWaddle(R, U, F, t, w, s, c, breath);
+                GroundFeet(U, floorY);
+                return;
+            }
+
+            // 2) 몸통: 숨쉬기 + 걸을 때 약간 앞으로 + 대화 시 고개 끄덕임
             Tilt(B.Spine, R, breath * 0.5f + w * 3f);
             Tilt(B.Chest, R, breath * 0.5f);
             Tilt(B.Hips, U, w * 6f * s); // 골반 비틀기
@@ -318,10 +372,45 @@ namespace DeadLetter.Characters
                 -legSwing * w * s, kneeBend * w * Mathf.Max(0f, -c) + 3f);
 
             // 5) 디딘 발이 바닥에 닿게 몸 전체 높이 보정
+            GroundFeet(U, floorY);
+        }
+
+        private void GroundFeet(Vector3 U, float floorY)
+        {
             float groundY = floorY + footGroundHeight;
             float lowest = LowestFootY();
             if (!float.IsInfinity(lowest))
                 transform.position += U * (groundY - lowest);
+        }
+
+        /// <summary>
+        /// 인형탈용 뒤뚱 걷기. 팔다리 가중치가 손/발 뼈에 몰려 있는 모델이라
+        /// 팔다리는 작게만 움직이고, 골반을 좌우로 기울여 몸 전체로 걷는 느낌을 낸다.
+        /// </summary>
+        private void PoseWaddle(Vector3 R, Vector3 U, Vector3 F, float t, float w, float s, float c, float breath)
+        {
+            // 몸통: 걸음에 맞춰 좌우로 기울기 (발을 디딘 쪽으로), 서 있을 때는 아주 천천히 흔들기
+            float roll = w * waddleRoll * s + (1f - w) * Mathf.Sin(t * 1.1f) * 1.5f;
+            Tilt(B.Hips, F, roll);
+            Tilt(B.Spine, R, breath * 0.6f + w * 2f);
+
+            // 머리: 몸과 반대로 살짝 기울여 균형 + 대화 중에는 갸웃갸웃
+            float headTilt = -roll * 0.5f + talkWeight * Mathf.Sin(t * 3.2f) * 7f;
+            Tilt(B.Head, F, headTilt);
+            Tilt(B.Head, R, Mathf.Sin(t * 0.6f) * 1.5f + talkWeight * Mathf.Sin(t * 6.5f) * talkNodAngle * 0.5f);
+
+            // 팔: 조금만 내리고(옷 꺾임 방지), 몸이 기울 때 바깥으로 살짝 벌어지게
+            float gesture = talkWeight * (0.6f + 0.4f * Mathf.Sin(t * 2.6f));
+            float leftDown = armDownAngle - w * 5f * Mathf.Max(0f, -s);
+            float rightDown = armDownAngle - w * 5f * Mathf.Max(0f, s) - talkGesture * 0.9f * gesture; // 말할 때 오른팔 들기
+            PoseArm(B.LUpperArm, B.LLowerArm, B.LHand, -R, U, F, w * 6f * -s, 4f, leftDown);
+            PoseArm(B.RUpperArm, B.RLowerArm, B.RHand, R, U, F, w * 6f * s + 8f * gesture, 4f + 10f * gesture, rightDown);
+
+            // 다리: 보폭 작게, 무릎 조금
+            PoseLeg(B.LUpperLeg, B.LLowerLeg, B.LFoot, B.LToes, leftToeBindLocal, U, F,
+                legSwing * 0.45f * w * s, kneeBend * 0.4f * w * Mathf.Max(0f, c) + 2f);
+            PoseLeg(B.RUpperLeg, B.RLowerLeg, B.RFoot, B.RToes, rightToeBindLocal, U, F,
+                -legSwing * 0.45f * w * s, kneeBend * 0.4f * w * Mathf.Max(0f, -c) + 2f);
         }
 
         private void Tilt(B bone, Vector3 axis, float degrees)
@@ -348,18 +437,54 @@ namespace DeadLetter.Characters
         }
 
         private void PoseArm(B upper, B lower, B hand, Vector3 outward, Vector3 U, Vector3 F,
-            float forwardSwingDeg, float elbowDeg)
+            float forwardSwingDeg, float elbowDeg, float downDeg = -1f)
         {
             Transform up = bones[(int)upper], lo = bones[(int)lower], ha = bones[(int)hand];
             if (up == null || lo == null) return;
 
-            float down = armDownAngle * Mathf.Deg2Rad;
+            float down = (downDeg >= 0f ? downDeg : armDownAngle) * Mathf.Deg2Rad;
             Vector3 armDir = (outward * Mathf.Cos(down) - U * Mathf.Sin(down) + F * 0.08f).normalized;
             armDir = BendToward(armDir, F, forwardSwingDeg);
             Aim(up, lo, armDir);
 
+            // 손바닥 방향: 팔을 내리면 T포즈의 손바닥 방향이 그대로 남아 손바닥이 정면을 보게 된다.
+            // 위팔을 축으로 비틀어 엄지가 앞을 향하게(손바닥이 몸 쪽을 보게) 한다.
+            Transform thumb = bones[(int)(upper == B.LUpperArm ? B.LThumb : B.RThumb)];
+            Vector3 palmLocal = upper == B.LUpperArm ? leftPalmLocal : rightPalmLocal;
+            bool usePalm = palmDown && ha != null && palmLocal.sqrMagnitude > 1e-6f;
+            if (palmInward > 0f && ha != null && (thumb != null || usePalm))
+            {
+                Vector3 axis = (lo.position - up.position).normalized;
+                Vector3 thumbDir = usePalm
+                    ? Vector3.ProjectOnPlane(ha.TransformDirection(palmLocal), axis)
+                    : Vector3.ProjectOnPlane(thumb.position - ha.position, axis);
+                Vector3 want = Vector3.ProjectOnPlane(usePalm ? -U : F, axis);
+                if (thumbDir.sqrMagnitude > 1e-8f && want.sqrMagnitude > 1e-8f)
+                {
+                    // 실제 팔처럼 위팔 60%, 아래팔 40%로 나눠 비튼다 (어깨가 꼬이는 것 방지)
+                    float twist = Mathf.Clamp(Vector3.SignedAngle(thumbDir, want, axis), -110f, 110f) * palmInward;
+                    up.rotation = Quaternion.AngleAxis(twist * 0.6f, axis) * up.rotation;
+                }
+            }
+
             if (ha != null)
+            {
                 Aim(lo, ha, BendToward(armDir, F, elbowDeg));
+
+                if (palmInward > 0f && (thumb != null || usePalm))
+                {
+                    Vector3 foreAxis = (ha.position - lo.position).normalized;
+                    Vector3 thumbDir = usePalm
+                        ? Vector3.ProjectOnPlane(ha.TransformDirection(palmLocal), foreAxis)
+                        : Vector3.ProjectOnPlane(thumb.position - ha.position, foreAxis);
+                    Vector3 want = Vector3.ProjectOnPlane(usePalm ? -U : F, foreAxis);
+                    if (thumbDir.sqrMagnitude > 1e-8f && want.sqrMagnitude > 1e-8f)
+                    {
+                        float rest = Mathf.Clamp(Vector3.SignedAngle(thumbDir, want, foreAxis), -70f, 70f) * palmInward;
+                        lo.rotation = Quaternion.AngleAxis(rest, foreAxis) * lo.rotation;
+                    }
+                }
+            }
         }
 
         private void PoseLeg(B upper, B lower, B foot, B toes, Vector3 toeBindLocal, Vector3 U, Vector3 F,
