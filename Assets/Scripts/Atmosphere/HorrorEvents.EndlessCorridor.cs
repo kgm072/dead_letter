@@ -106,7 +106,7 @@ namespace DeadLetter.Atmosphere
         public bool DebugEndlessEscape()
         {
             if (endlessPhase == EndlessPhase.Idle) return false;
-            BeginRecover();
+            if (endlessPhase != EndlessPhase.Recover) BeginRecover();
             return true;
         }
 
@@ -241,18 +241,49 @@ namespace DeadLetter.Atmosphere
                     break;
 
                 case EndlessPhase.Recover:
-                    float k = Mathf.Clamp01(t / endlessRecoverTime);
-                    float ease = 1f - Mathf.SmoothStep(0f, 1f, k);
-                    endlessDark = endlessRecoverFrom * ease;
-                    if (drone != null) drone.volume *= ease > 0.01f ? 0.98f : 0f;
-                    UpdateStretch(ease * endlessRecoverStretch);
-                    SetEndlessWorld(Mathf.Min(endlessFogWeight, ease));
+                    // 1) 완전히 깜깜해짐 (소리도 사라짐)
+                    // 전조에서 끝날 때는 깜깜해지는 단계 없이 지금 어둠에서 바로 서서히 풀림
+                    float blackIn = endlessRecoverFromActive ? 1.1f : 0f;
+                    if (t < blackIn)
+                    {
+                        float a = Mathf.SmoothStep(0f, 1f, t / blackIn);
+                        endlessBlack = a;
+                        if (drone != null) drone.volume = endlessRecoverDrone * (1f - a);
+                        break;
+                    }
+                    // 2) 깜깜한 동안 원래 복도로 되돌림 (검은 벽·꺼진 전등·시야 모두 원래대로)
+                    if (!endlessRecoverCleaned)
+                    {
+                        endlessRecoverCleaned = true;
+                        if (endlessRecoverFromActive) endlessDark = 0f;
+                        if (endlessRecoverFromActive && drone != null) { drone.Stop(); drone.volume = 0f; }
+                        if (endlessVoid != null) Destroy(endlessVoid);
+                        endlessVoid = null;
+                        SetEndlessWorld(0f);
+                        UpdateStretch(0f);
+                    }
+                    // 3) 눈을 뜨듯 천천히 밝아짐 (조금 깜빡이며)
+                    float hold = endlessRecoverFromActive ? 0.35f : 0f;
+                    float k = Mathf.Clamp01((t - blackIn - hold) / endlessRecoverTime);
+                    float open = Mathf.SmoothStep(0f, 1f, k);
+                    if (endlessRecoverFromActive)
+                    {
+                        float blink = k < 0.45f ? Mathf.Max(0f, Mathf.Sin(k * 38f)) * 0.18f * (1f - k / 0.45f) : 0f;
+                        endlessBlack = Mathf.Clamp01(1f - open + blink);
+                    }
+                    else
+                    {
+                        endlessDark = endlessRecoverFrom * (1f - open);
+                        if (drone != null) drone.volume = endlessRecoverDrone * (1f - open);
+                    }
                     if (k >= 1f) ResetEndless();
                     break;
             }
         }
 
-        private float stretchK, endlessRecoverStretch;
+        private float stretchK, endlessRecoverStretch, endlessRecoverDrone;
+        private float endlessBlack;          // 탈출할 때 완전히 깜깜하게 덮는 정도
+        private bool endlessRecoverCleaned, endlessRecoverFromActive;
 
         private void UpdateStretch(float k)
         {
@@ -316,6 +347,9 @@ namespace DeadLetter.Atmosphere
         {
             endlessRecoverFrom = endlessDark;
             endlessRecoverStretch = stretchK;
+            endlessRecoverDrone = drone != null ? drone.volume : 0f;
+            endlessRecoverCleaned = false;
+            endlessRecoverFromActive = endlessPhase == EndlessPhase.Active;
             endlessPhase = EndlessPhase.Recover;
             endlessPhaseStart = Time.time;
             if (buzz != null && buzz.isPlaying && !flickering) buzz.Stop();
@@ -330,6 +364,7 @@ namespace DeadLetter.Atmosphere
             endlessBaseFov = -1f;
             if (drone != null) { drone.Stop(); drone.volume = 0f; }
             SetEndlessWorld(0f);
+            endlessBlack = 0f;
             if (endlessVoid != null) Destroy(endlessVoid);
             endlessVoid = null;
             endlessNextTry = Time.time + Random.Range(endlessInterval.x, endlessInterval.y);
@@ -482,6 +517,7 @@ namespace DeadLetter.Atmosphere
 
             // 화면 전체 어둡게 (+ 방 바뀔 때 지지직의 어두움)
             float a = Mathf.Clamp01(dark * 0.82f + swap * 0.55f * (1f - dark));
+            a = Mathf.Max(a, endlessBlack);   // 탈출 중 완전한 암전
             fxDark.enabled = a > 0.002f;
             fxDark.color = new Color(0f, 0f, 0f, a);
 

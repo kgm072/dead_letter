@@ -140,82 +140,76 @@ namespace DeadLetter.DebugTools
 
             panel = CreateImage(canvasRoot.transform, "Developer Panel", new Color(0.025f, 0.055f, 0.05f, 0.97f)).gameObject;
             RectTransform panelRect = panel.GetComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0f, 1f);
+            // 화면 왼쪽에 위아래 꽉 차게, 내용은 마우스 휠/오른쪽 막대로 스크롤
+            panelRect.anchorMin = new Vector2(0f, 0f);
             panelRect.anchorMax = new Vector2(0f, 1f);
             panelRect.pivot = new Vector2(0f, 1f);
             panelRect.anchoredPosition = new Vector2(18f, -18f);
-            panelRect.sizeDelta = new Vector2(600f, 1060f);
+            panelRect.sizeDelta = new Vector2(620f, -36f);
+            Transform content = CreateScrollArea(panel);
 
-            VerticalLayoutGroup layout = panel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(18, 18, 16, 16);
-            layout.spacing = 7f;
-            layout.childControlHeight = true;
-            layout.childControlWidth = true;
-            layout.childForceExpandHeight = false;
-            layout.childForceExpandWidth = true;
+            AddLabel(content, "DEVELOPER TEST MODE  [F1]", 24, GetAccent(), 38f, TextAlignmentOptions.Left);
+            statusText = AddLabel(content, "", 14, GetPrimary(), 0f, TextAlignmentOptions.TopLeft);   // 내용만큼 자동 높이
+            feedbackText = AddLabel(content, "대기 중", 14, GetMuted(), 28f, TextAlignmentOptions.Left);
 
-            AddLabel(panel.transform, "DEVELOPER TEST MODE  [F1]", 24, GetAccent(), 38f, TextAlignmentOptions.Left);
-            statusText = AddLabel(panel.transform, "", 14, GetPrimary(), 180f, TextAlignmentOptions.TopLeft);
-            feedbackText = AddLabel(panel.transform, "대기 중", 14, GetMuted(), 28f, TextAlignmentOptions.Left);
-
-            AddLabel(panel.transform, "DAY 제어", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
-            Transform dayRow = CreateRow(panel.transform, "DAY Buttons");
+            AddLabel(content, "DAY 제어", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
+            Transform dayRow = CreateRow(content, "DAY Buttons");
             AddButton(dayRow, "DAY 1", () => Run("DAY 1 초기화", () => dayCycle.DebugStartDay(1)));
             AddButton(dayRow, "DAY 2", () => Run("DAY 2 초기화", () => dayCycle.DebugStartDay(2)));
             AddButton(dayRow, "DAY 3", () => Run("DAY 3 초기화", () => dayCycle.DebugStartDay(3)));
             AddButton(dayRow, "현재 DAY 초기화", () => Run("현재 DAY 전체 초기화", dayCycle.DebugResetCurrentDay));
-            Transform orderRow = CreateRow(panel.transform, "Order Buttons");
+            Transform orderRow = CreateRow(content, "Order Buttons");
             AddButton(orderRow, "무작위 등장 순서 재생성", () => Run("등장 순서 재생성", dayCycle.DebugRegenerateCurrentDay));
 
-            AddLabel(panel.transform, "DAY 1 / DAY 2 / DAY 3 민원 선택", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
-            Transform customerRow1 = CreateRow(panel.transform, "Customer Row 1");
+            AddLabel(content, "DAY 1 / DAY 2 / DAY 3 민원 선택", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
+            Transform customerRow1 = CreateRow(content, "Customer Row 1");
             AddCustomerButton(customerRow1, "인형탈", "mascot", Day2RequestCatalog.MascotRequestId, Day3RequestCatalog.MascotRequestId);
             AddCustomerButton(customerRow1, "음주운전", "drunk_driver", Day2RequestCatalog.DrunkDriverRequestId, Day3RequestCatalog.DrunkDriverRequestId);
             AddCustomerButton(customerRow1, "모범생", "model_student", Day2RequestCatalog.ModelStudentRequestId, Day3RequestCatalog.ModelStudentRequestId);
-            Transform customerRow2 = CreateRow(panel.transform, "Customer Row 2");
+            Transform customerRow2 = CreateRow(content, "Customer Row 2");
             AddCustomerButton(customerRow2, "부실공사", "bad_construction", Day2RequestCatalog.BadConstructionRequestId, Day3RequestCatalog.BadConstructionRequestId);
             AddCustomerButton(customerRow2, "익사자", "troublemaker", Day2RequestCatalog.TroublemakerRequestId, Day3RequestCatalog.TroublemakerRequestId);
             AddButton(customerRow2, "현재 민원 초기화", () => Run("현재 민원 초기화", dayCycle.DebugRestartCurrentRequest));
 
-            AddLabel(panel.transform, "대사 미리보기", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
-            Transform dialogueRow1 = CreateRow(panel.transform, "Dialogue Row 1");
+            AddLabel(content, "대사 미리보기", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
+            Transform dialogueRow1 = CreateRow(content, "Dialogue Row 1");
             AddButton(dialogueRow1, "첫 대사", () => Run("첫 대사 다시 시작", () => customer != null && customer.DebugReplayOpeningDialogue()));
             AddButton(dialogueRow1, "다음 대사", () => Run("다음 대사", () => customer != null && customer.DebugAdvanceDialogue()));
             AddButton(dialogueRow1, "완료 후 대사", () => Run("완료 후 대사 미리보기", () => customer != null && customer.DebugPreviewCompletionDialogue()));
-            Transform dialogueRow2 = CreateRow(panel.transform, "Dialogue Row 2");
+            Transform dialogueRow2 = CreateRow(content, "Dialogue Row 2");
             AddButton(dialogueRow2, "선택지 1", () => Run("대사 선택지 1", () => customer != null && customer.DebugSelectDialogueChoice(0)));
             AddButton(dialogueRow2, "선택지 2", () => Run("대사 선택지 2", () => customer != null && customer.DebugSelectDialogueChoice(1)));
 
-            AddLabel(panel.transform, "현재 민원 상태 진행", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
-            Transform progressRow1 = CreateRow(panel.transform, "Progress Row 1");
+            AddLabel(content, "현재 민원 상태 진행", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
+            Transform progressRow1 = CreateRow(content, "Progress Row 1");
             AddButton(progressRow1, "1 접수", () => Run("민원 접수", dayCycle.DebugAcceptCurrentRequest));
             AddButton(progressRow1, "2 물품", () => Run("요청 물품 확보", dayCycle.DebugSecureAllCurrentItems));
             AddButton(progressRow1, "3 빈 박스", () => Run("빈 박스 확보", dayCycle.DebugSecureCurrentBox));
-            Transform progressRow2 = CreateRow(panel.transform, "Progress Row 2");
+            Transform progressRow2 = CreateRow(content, "Progress Row 2");
             AddButton(progressRow2, "4 포장", () => Run("포장 완료", dayCycle.DebugPackCurrentRequest));
             AddButton(progressRow2, "5 편지 처리", () => Run("편지 우표·도장·발송", dayCycle.DebugProcessCurrentLetter));
             AddButton(progressRow2, "6 박스 도장", () => Run("박스 픽토그램", dayCycle.DebugApplyCurrentBoxPictograms));
-            Transform progressRow3 = CreateRow(panel.transform, "Progress Row 3");
+            Transform progressRow3 = CreateRow(content, "Progress Row 3");
             AddButton(progressRow3, "7 컨베이어", () => Run("컨베이어 발송", dayCycle.DebugDispatchCurrentRequest));
             AddButton(progressRow3, "8 전달", () => Run("현재 민원인에게 전달", () =>
                 dayCycle.DebugDeliverCurrentRequest(dayCycle.CurrentCustomerId)));
             AddButton(progressRow3, "9 완료 안내", () => Run("민원인 완료 안내", dayCycle.DebugRecordCurrentCompletionNotice));
 
-            AddLabel(panel.transform, "이상현상 (공포 요소)  — 누른 뒤 F1 로 창을 닫고 보기", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
-            Transform horrorRow1 = CreateRow(panel.transform, "Horror Row 1");
+            AddLabel(content, "이상현상 (공포 요소)  — 누른 뒤 F1 로 창을 닫고 보기", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
+            Transform horrorRow1 = CreateRow(content, "Horror Row 1");
             AddButton(horrorRow1, "복도 얼굴 보기", () => RunHorror("복도 너머 얼굴 (이 복도 문 앞으로 이동)", h => h.DebugShowFace()));
             AddButton(horrorRow1, "전등 깜빡임", () => RunHorror("전등 깜빡임 (복도·창고에서)", h => h.DebugFlickerNow()));
-            Transform horrorRow2 = CreateRow(panel.transform, "Horror Row 2");
+            Transform horrorRow2 = CreateRow(content, "Horror Row 2");
             AddButton(horrorRow2, "방 바꾸기 켜기/끄기", () => RunHorror("방 바꾸기 강제 전환", h => { h.DebugForceSwap = !h.DebugForceSwap; return true; }));
             AddButton(horrorRow2, "얼굴 항상/확률", () => RunHorror("얼굴 항상 나오기 전환", h => { h.DebugAlwaysFace = !h.DebugAlwaysFace; return true; }));
 
             // 끝없는 복도
-            Transform endlessRow1 = CreateRow(panel.transform, "Endless Row 1");
+            Transform endlessRow1 = CreateRow(content, "Endless Row 1");
             AddButton(endlessRow1, "끝없는복도 전조", () => RunHorror("끝없는 복도 전조 (2일차부터, 움직이면 돌입)", h => h.DebugEndlessPrecursor()));
             AddButton(endlessRow1, "바로 돌입", () => RunHorror("끝없는 복도 바로 돌입 (2일차부터)", h => h.DebugEndlessActive()));
             AddButton(endlessRow1, "강제 탈출", () => RunHorror("끝없는 복도 탈출 (암전 풀림)", h => h.DebugEndlessEscape()));
             AddButton(endlessRow1, "켜기/끄기", () => RunHorror("끝없는 복도 켜기/끄기", h => { h.EndlessEnabled = !h.EndlessEnabled; return true; }));
-            Transform endlessRow2 = CreateRow(panel.transform, "Endless Row 2");
+            Transform endlessRow2 = CreateRow(content, "Endless Row 2");
             AddButton(endlessRow2, "시작 일차", () => RunHorror("시작 일차 변경 (2↔3)", h => { h.EndlessFromDay = h.EndlessFromDay % 3 + 1; return true; }));
             AddButton(endlessRow2, "발생 간격", () => RunHorror("발생 간격 변경", h =>
             {
@@ -227,7 +221,7 @@ namespace DeadLetter.DebugTools
             AddButton(endlessRow2, "무입력 탈출", () => RunHorror("무입력 탈출 시간 변경", h => { h.EndlessIdleEscape = Cycle(h.EndlessIdleEscape, 3f, 6f, 10f); return true; }));
             AddButton(endlessRow2, "돌입 시간", () => RunHorror("돌입 지속 시간 변경", h => { h.EndlessActiveTime = Cycle(h.EndlessActiveTime, 12f, 25f, 45f); return true; }));
 
-            AddLabel(panel.transform, "※ 버튼은 실제 상태 전이 조건을 통과할 때만 성공합니다.", 13, GetMuted(), 24f, TextAlignmentOptions.Left);
+            AddLabel(content, "※ 버튼은 실제 상태 전이 조건을 통과할 때만 성공합니다.", 13, GetMuted(), 24f, TextAlignmentOptions.Left);
         }
 
         private void AddCustomerButton(Transform parent, string label, string dayOneCustomerId,
@@ -343,6 +337,73 @@ namespace DeadLetter.DebugTools
                 return;
             GameObject eventSystem = new("Developer EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             eventSystem.transform.SetParent(transform, false);
+        }
+
+        private static Transform CreateScrollArea(GameObject panel)
+        {
+            ScrollRect scroll = panel.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 45f;
+            scroll.inertia = false;
+
+            // 보이는 영역 (밖은 잘림)
+            GameObject viewport = new("Viewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image));
+            viewport.transform.SetParent(panel.transform, false);
+            RectTransform vp = (RectTransform)viewport.transform;
+            vp.anchorMin = Vector2.zero; vp.anchorMax = Vector2.one;
+            vp.offsetMin = new Vector2(0f, 0f); vp.offsetMax = new Vector2(-16f, 0f);
+            Image vpImage = viewport.GetComponent<Image>();
+            vpImage.color = new Color(0f, 0f, 0f, 0.001f);   // 빈 곳에서도 휠이 먹도록
+
+            // 실제 내용
+            GameObject content = new("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            content.transform.SetParent(viewport.transform, false);
+            RectTransform ct = (RectTransform)content.transform;
+            ct.anchorMin = new Vector2(0f, 1f); ct.anchorMax = new Vector2(1f, 1f);
+            ct.pivot = new Vector2(0.5f, 1f);
+            ct.anchoredPosition = Vector2.zero;
+            ct.sizeDelta = Vector2.zero;
+            VerticalLayoutGroup layout = content.GetComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(18, 10, 16, 20);
+            layout.spacing = 7f;
+            layout.childControlHeight = true;
+            layout.childControlWidth = true;
+            layout.childForceExpandHeight = false;
+            layout.childForceExpandWidth = true;
+            content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // 오른쪽 스크롤 막대
+            GameObject bar = new("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            bar.transform.SetParent(panel.transform, false);
+            RectTransform br = (RectTransform)bar.transform;
+            br.anchorMin = new Vector2(1f, 0f); br.anchorMax = new Vector2(1f, 1f);
+            br.pivot = new Vector2(1f, 0.5f);
+            br.sizeDelta = new Vector2(12f, -16f);
+            br.anchoredPosition = new Vector2(-3f, 0f);
+            bar.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.06f);
+            GameObject area = new("Sliding Area", typeof(RectTransform));
+            area.transform.SetParent(bar.transform, false);
+            RectTransform ar = (RectTransform)area.transform;
+            ar.anchorMin = Vector2.zero; ar.anchorMax = Vector2.one;
+            ar.offsetMin = Vector2.zero; ar.offsetMax = Vector2.zero;
+            GameObject handle = new("Handle", typeof(RectTransform), typeof(Image));
+            handle.transform.SetParent(area.transform, false);
+            RectTransform hr = (RectTransform)handle.transform;
+            hr.offsetMin = Vector2.zero; hr.offsetMax = Vector2.zero;
+            Image handleImage = handle.GetComponent<Image>();
+            handleImage.color = new Color(0.55f, 0.85f, 0.7f, 0.55f);
+            Scrollbar scrollbar = bar.GetComponent<Scrollbar>();
+            scrollbar.handleRect = hr;
+            scrollbar.targetGraphic = handleImage;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+
+            scroll.viewport = vp;
+            scroll.content = ct;
+            scroll.verticalScrollbar = scrollbar;
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+            return content.transform;
         }
 
         private Transform CreateRow(Transform parent, string name)
