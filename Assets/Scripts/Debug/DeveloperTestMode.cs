@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text;
+using DeadLetter.Atmosphere;
 using DeadLetter.Interaction;
 using DeadLetter.Mail;
 using DeadLetter.Player;
@@ -154,7 +155,7 @@ namespace DeadLetter.DebugTools
             layout.childForceExpandWidth = true;
 
             AddLabel(panel.transform, "DEVELOPER TEST MODE  [F1]", 24, GetAccent(), 38f, TextAlignmentOptions.Left);
-            statusText = AddLabel(panel.transform, "", 15, GetPrimary(), 310f, TextAlignmentOptions.TopLeft);
+            statusText = AddLabel(panel.transform, "", 15, GetPrimary(), 200f, TextAlignmentOptions.TopLeft);
             feedbackText = AddLabel(panel.transform, "대기 중", 14, GetMuted(), 28f, TextAlignmentOptions.Left);
 
             AddLabel(panel.transform, "DAY 제어", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
@@ -200,6 +201,14 @@ namespace DeadLetter.DebugTools
                 dayCycle.DebugDeliverCurrentRequest(dayCycle.CurrentCustomerId)));
             AddButton(progressRow3, "9 완료 안내", () => Run("민원인 완료 안내", dayCycle.DebugRecordCurrentCompletionNotice));
 
+            AddLabel(panel.transform, "이상현상 (공포 요소)  — 누른 뒤 F1 로 창을 닫고 보기", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
+            Transform horrorRow1 = CreateRow(panel.transform, "Horror Row 1");
+            AddButton(horrorRow1, "복도 얼굴 보기", () => RunHorror("복도 너머 얼굴 (이 복도 문 앞으로 이동)", h => h.DebugShowFace()));
+            AddButton(horrorRow1, "전등 깜빡임", () => RunHorror("전등 깜빡임 (복도·창고에서)", h => h.DebugFlickerNow()));
+            Transform horrorRow2 = CreateRow(panel.transform, "Horror Row 2");
+            AddButton(horrorRow2, "방 바꾸기 켜기/끄기", () => RunHorror("방 바꾸기 강제 전환", h => { h.DebugForceSwap = !h.DebugForceSwap; return true; }));
+            AddButton(horrorRow2, "얼굴 항상/확률", () => RunHorror("얼굴 항상 나오기 전환", h => { h.DebugAlwaysFace = !h.DebugAlwaysFace; return true; }));
+
             AddLabel(panel.transform, "※ 버튼은 실제 상태 전이 조건을 통과할 때만 성공합니다.", 13, GetMuted(), 24f, TextAlignmentOptions.Left);
         }
 
@@ -216,6 +225,15 @@ namespace DeadLetter.DebugTools
                     _ => dayCycle.DebugSelectDayTwoRequest(dayTwoRequestId)
                 };
             }));
+        }
+
+        private void RunHorror(string label, Func<HorrorEvents, bool> operation)
+        {
+            HorrorEvents horror = HorrorEvents.Instance;
+            bool success = horror != null && horror.Ready && operation(horror);
+            feedbackText.text = success ? $"성공: {label}" : $"실패: {label}" + (horror == null ? " — Horror Events 없음" : "");
+            feedbackText.color = success ? new Color(0.45f, 0.9f, 0.62f, 1f) : new Color(1f, 0.42f, 0.3f, 1f);
+            RefreshStatus();
         }
 
         private void Run(string label, Func<bool> operation)
@@ -254,6 +272,7 @@ namespace DeadLetter.DebugTools
             if ((taskState.CurrentDay != 2 && taskState.CurrentDay != 3) || dayCycle.CurrentPackageRequest == null)
             {
                 value.AppendLine("택배 민원 상태 없음");
+                if (HorrorEvents.Instance != null) value.AppendLine(HorrorEvents.Instance.DebugStatus);
                 statusText.text = value.ToString();
                 return;
             }
@@ -289,6 +308,7 @@ namespace DeadLetter.DebugTools
                     request => request.Definition.RequestId == definition.RelatedRequestId);
                 value.AppendLine($"연계 민원 완료: {Flag(related != null && related.Completed)}");
             }
+            if (HorrorEvents.Instance != null) value.AppendLine(HorrorEvents.Instance.DebugStatus);
             statusText.text = value.ToString();
         }
 

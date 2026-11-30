@@ -14,6 +14,71 @@ namespace DeadLetter.Characters
     public static class CustomerSkinRepair
     {
         private static readonly Dictionary<Mesh, Mesh> Cache = new();
+        private static readonly Dictionary<Mesh, Mesh> WeldCache = new();
+
+        /// <summary>
+        /// 같은 자리에 겹쳐 있는 정점(옷 앞섶 가운데처럼 좌우 반쪽이 따로 만든 이음새)의 가중치를 똑같이 맞춰
+        /// 팔·어깨를 움직여도 이음새가 벌어지지 않게 한다. 모든 손님 모델에 쓴다.
+        /// </summary>
+        public static int WeldSeams(SkinnedMeshRenderer smr)
+        {
+            Mesh source = smr.sharedMesh;
+            if (source == null || !source.isReadable) return 0;
+            if (WeldCache.TryGetValue(source, out Mesh cached)) { smr.sharedMesh = cached; return -1; }
+            if (WeldCache.ContainsValue(source)) return -1;
+            Vector3[] verts = source.vertices;
+            BoneWeight[] weights = source.boneWeights;
+            if (weights.Length != verts.Length || verts.Length == 0) return 0;
+            Vector3 size = source.bounds.size;
+            float height = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            float q = 1f / Mathf.Max(1e-6f, height * 0.0006f);
+
+            var groups = new Dictionary<Vector3Int, List<int>>();
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var k = new Vector3Int(Mathf.RoundToInt(verts[i].x * q), Mathf.RoundToInt(verts[i].y * q), Mathf.RoundToInt(verts[i].z * q));
+                if (!groups.TryGetValue(k, out var list)) groups[k] = list = new List<int>(2);
+                list.Add(i);
+            }
+            int changed = 0;
+            var acc = new Dictionary<int, float>(8);
+            foreach (List<int> g in groups.Values)
+            {
+                if (g.Count < 2) continue;
+                bool same = true;
+                for (int j = 1; j < g.Count && same; j++) same = SameWeight(weights[g[0]], weights[g[j]]);
+                if (same) continue;
+                acc.Clear();
+                foreach (int i in g)
+                {
+                    BoneWeight w = weights[i];
+                    AddW(acc, w.boneIndex0, w.weight0); AddW(acc, w.boneIndex1, w.weight1);
+                    AddW(acc, w.boneIndex2, w.weight2); AddW(acc, w.boneIndex3, w.weight3);
+                }
+                BoneWeight avg = ToBoneWeight(acc);
+                foreach (int i in g) weights[i] = avg;
+                changed += g.Count;
+            }
+            if (changed == 0) { WeldCache[source] = source; return 0; }
+            Mesh welded = Object.Instantiate(source);
+            welded.name = source.name + " (Seams Welded)";
+            welded.boneWeights = weights;
+            WeldCache[source] = welded;
+            smr.sharedMesh = welded;
+            return changed;
+        }
+
+        private static void AddW(Dictionary<int, float> a, int index, float weight)
+        {
+            if (weight <= 0f || index < 0) return;
+            a.TryGetValue(index, out float e);
+            a[index] = e + weight;
+        }
+
+        private static bool SameWeight(BoneWeight a, BoneWeight b) =>
+            a.boneIndex0 == b.boneIndex0 && a.boneIndex1 == b.boneIndex1 && a.boneIndex2 == b.boneIndex2 && a.boneIndex3 == b.boneIndex3 &&
+            Mathf.Abs(a.weight0 - b.weight0) < 1e-3f && Mathf.Abs(a.weight1 - b.weight1) < 1e-3f &&
+            Mathf.Abs(a.weight2 - b.weight2) < 1e-3f && Mathf.Abs(a.weight3 - b.weight3) < 1e-3f;
 
         private static readonly string[] ArmChainKeys =
             { "LowerArm", "ForeArm", "Forearm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky", "Finger" };

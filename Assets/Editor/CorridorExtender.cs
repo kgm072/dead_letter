@@ -44,46 +44,72 @@ namespace DeadLetter.EditorTools
         private const float DSouth = 8.18f;
         private static readonly Vector2 HiddenDoor = new(4.52f, 6.65f); // 북쪽 복도 비밀의 방 문 구간(z)
 
+        // 추가로 더 늘리기 (2차): 각 복도 끝을 이만큼 더 바깥으로
+        public const string ExtraMarkerName = "Corridor Extension Extra (+5m)";
+        private const float ExtraLength = 5f;
+
+        // ---- 이번에 적용하는 늘리기 값 (1차: 원래 맵 기준, 2차: 1차가 끝난 맵 기준) ----
+        private static float armE = ArmEnd, armW = ArmEnd, armN = ArmEnd, armS = ArmEnd; // 지금 복도 끝(방 벽)
+        private static float passE = DEast, passW = DWest, passN = DNorth, passS = DSouth; // 이번에 옮길 거리
+        private static float hiddenOffset;  // 비밀의 방이 이미 북쪽으로 옮겨진 거리
+
+        private static void UseFirstPass()
+        {
+            armE = armW = armN = armS = ArmEnd;
+            passE = DEast; passW = DWest; passN = DNorth; passS = DSouth;
+            hiddenOffset = 0f;
+        }
+
+        private static void UseExtraPass()
+        {
+            armE = ArmEnd + DEast; armW = ArmEnd + DWest; armN = ArmEnd + DNorth; armS = ArmEnd + DSouth;
+            passE = passW = passN = passS = ExtraLength;
+            hiddenOffset = DNorth;
+        }
+
+        private static float ArmEndFor(bool zAxis, bool positive) =>
+            zAxis ? (positive ? armN : armS) : (positive ? armE : armW);
+
         private static readonly string[] HallPrefixes =
             { "North Hall", "South Hall", "East Hall", "West Hall", "North-South Hall", "East-West Hall" };
 
         // ---------- 늘리기 함수 ----------
 
         private static float ArmD(bool zAxis, bool positive) =>
-            zAxis ? (positive ? DNorth : DSouth) : (positive ? DEast : DWest);
+            zAxis ? (positive ? passN : passS) : (positive ? passE : passW);
 
-        private static float NewEnd(bool zAxis, bool positive) => ArmEnd + ArmD(zAxis, positive);
+        private static float NewEnd(bool zAxis, bool positive) => ArmEndFor(zAxis, positive) + ArmD(zAxis, positive);
 
         // 교차점(R)~방 벽(ArmEnd)을 고르게 늘리고, 방 쪽은 통째로 D 만큼 이동
-        private static float WarpUniform(float a, float d)
+        private static float WarpUniform(float a, float d, float armEnd)
         {
             if (a <= R) return a;
-            float k = (ArmEnd + d - R) / (ArmEnd - R);
-            if (a <= ArmEnd) return R + (a - R) * k;
+            float k = (armEnd + d - R) / (armEnd - R);
+            if (a <= armEnd) return R + (a - R) * k;
             return a + d;
         }
 
         private static float WarpNorth(float a)
         {
             // 사용자 맵처럼: 교차점~비밀의 방 문 사이만 늘리고, 문부터 끝까지는 작업실과 함께 통째로 이동
-            float d0 = HiddenDoor.x;
+            float d0 = HiddenDoor.x + hiddenOffset;
             if (a <= R) return a;
-            float k = (d0 + DNorth - R) / (d0 - R);
+            float k = (d0 + passN - R) / (d0 - R);
             if (a <= d0) return R + (a - R) * k;
-            return a + DNorth;
+            return a + passN;
         }
 
-        private static float HiddenShift => DNorth;
+        private static float HiddenShift => passN;
 
         private static float WarpAxis(float v, bool zAxis)
         {
-            if (zAxis) return v >= 0 ? WarpNorth(v) : -WarpUniform(-v, DSouth);
-            return v >= 0 ? WarpUniform(v, DEast) : -WarpUniform(-v, DWest);
+            if (zAxis) return v >= 0 ? WarpNorth(v) : -WarpUniform(-v, passS, armS);
+            return v >= 0 ? WarpUniform(v, passE, armE) : -WarpUniform(-v, passW, armW);
         }
 
         private static bool InHiddenBox(Vector3 p) =>
-            (p.x >= -10.6f && p.x <= -4.65f && p.z >= 4.6f && p.z <= 10.45f) ||   // 비밀의 방
-            (p.x >= -4.85f && p.x <= -1.6f && p.z >= 4.4f && p.z <= 6.8f);         // 연결 통로 + 문
+            (p.x >= -10.6f && p.x <= -4.65f && p.z >= 4.6f + hiddenOffset && p.z <= 10.45f + hiddenOffset) ||   // 비밀의 방
+            (p.x >= -4.85f && p.x <= -1.6f && p.z >= 4.4f + hiddenOffset && p.z <= 6.8f + hiddenOffset);         // 연결 통로 + 문
 
         /// <summary>한 점이 늘어난 맵에서 갈 위치</summary>
         private static Vector3 WarpPoint(Vector3 p, bool hidden)
@@ -145,6 +171,7 @@ namespace DeadLetter.EditorTools
             }
             if (scene.GetRootGameObjects().Any(g => g.name == MarkerName))
                 return "이미 적용되어 있습니다.";
+            UseFirstPass();
 
             // 예전 버전(모든 복도 7.8m)이 적용된 씬이면, 늘리기 전 원본 백업으로 되돌린 뒤 다시 한다
             if (scene.GetRootGameObjects().Any(g => g.name == OldMarkerName))
@@ -190,6 +217,49 @@ namespace DeadLetter.EditorTools
             return summary;
         }
 
+        /// <summary>1차 연장이 끝난 맵에서 각 복도를 ExtraLength 만큼 더 늘린다.</summary>
+        public static string RunExtra()
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.path != ScenePath)
+            {
+                if (scene.isDirty) return "취소됨";
+                scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+            if (!scene.GetRootGameObjects().Any(g => g.name == MarkerName)) return "1차 연장이 없어 건너뜀";
+            if (scene.GetRootGameObjects().Any(g => g.name == ExtraMarkerName)) return "이미 적용되어 있습니다 (추가 연장).";
+            // 실제로 1차 연장이 되어 있는지 문 위치로 확인 (복도 끝 문이 교차로에서 10m 이상)
+            DeadLetter.Interaction.HingedDoor[] doors = Object.FindObjectsByType<DeadLetter.Interaction.HingedDoor>(FindObjectsInactive.Include);
+            int far = doors.Count(d => d.name.Contains("Hall Door") && new Vector2(d.transform.position.x, d.transform.position.z).magnitude > 10f);
+            if (far < 3) return "1차 연장 표시는 있지만 문 위치가 늘어나 있지 않아 추가 연장을 건너뜀";
+
+            if (!AssetDatabase.IsValidFolder(BackupFolder)) AssetDatabase.CreateFolder("Assets", "_Backups");
+            EditorSceneManager.SaveScene(scene);
+            string backupPath = $"{BackupFolder}/SampleScene_BeforeExtraCorridor_{System.DateTime.Now:yyyyMMdd_HHmmss}.unity";
+            AssetDatabase.CopyAsset(ScenePath, backupPath);
+
+            UseExtraPass();
+            try
+            {
+                var log = new StringBuilder();
+                var stats = new Dictionary<string, int>();
+                foreach (GameObject root in scene.GetRootGameObjects())
+                    Process(root.transform, log, stats);
+                int added = AddCorridorLights(scene, log, 0.25f, " 2");
+                var marker = new GameObject(ExtraMarkerName) { tag = "EditorOnly" };
+                SceneManager.MoveGameObjectToScene(marker, scene);
+                EditorSceneManager.MarkSceneDirty(scene);
+                EditorSceneManager.SaveScene(scene);
+                string summary = $"복도 추가 연장 +{ExtraLength}m (모든 복도) · 통째로 이동 {Get(stats, "move")}개, 길이 늘림 {Get(stats, "stretch")}개, 메시 늘림 {Get(stats, "warp")}개, 조명 {added}개 추가\n백업: {backupPath}";
+                Debug.Log("[CorridorExtender] " + summary + "\n" + log);
+                return summary;
+            }
+            finally
+            {
+                UseFirstPass();
+            }
+        }
+
         private static int Get(Dictionary<string, int> d, string k) => d.TryGetValue(k, out int v) ? v : 0;
         private static void Count(Dictionary<string, int> d, string k) => d[k] = Get(d, k) + 1;
 
@@ -215,7 +285,7 @@ namespace DeadLetter.EditorTools
             float a = Mathf.Abs(v);
             float sign = v >= 0 ? 1f : -1f;
             float d = ArmD(z, v >= 0);
-            if (a >= ArmEnd - 0.35f) return z ? new Vector3(0, 0, sign * d) : new Vector3(sign * d, 0, 0);
+            if (a >= ArmEndFor(z, v >= 0) - 0.35f) return z ? new Vector3(0, 0, sign * d) : new Vector3(sign * d, 0, 0);
             if (Mathf.Abs(c.x) <= R + 0.3f && Mathf.Abs(c.z) <= R + 0.3f) return Vector3.zero;
             return WarpPoint(c, false) - c;
         }
@@ -297,7 +367,7 @@ namespace DeadLetter.EditorTools
             for (Transform p = t; p != null; p = p.parent)
             {
                 string n = p.name;
-                if ((n.Contains("Hidden") || n.Contains("비밀") || n.Contains("히든")) && c.x < -1.6f && c.z > 3.5f && c.z < 11f)
+                if ((n.Contains("Hidden") || n.Contains("비밀") || n.Contains("히든")) && c.x < -1.6f && c.z > 3.5f + hiddenOffset && c.z < 11f + hiddenOffset)
                     return true;
             }
             return false;
@@ -477,7 +547,7 @@ namespace DeadLetter.EditorTools
 
         // ---------- 복도 조명 ----------
 
-        private static int AddCorridorLights(Scene scene, StringBuilder log)
+        private static int AddCorridorLights(Scene scene, StringBuilder log, float at = 0.5f, string suffix = "")
         {
             Transform light = FindByName(scene, "Hall Amber Light");
             Transform fixture = FindByName(scene, "Hall Ceiling Fixture");
@@ -486,16 +556,16 @@ namespace DeadLetter.EditorTools
             // 각 복도의 가운데
             var spots = new (string name, Vector3 offset)[]
             {
-                ("North", new Vector3(0, 0, (R + NewEnd(true, true)) * 0.5f)),
-                ("South", new Vector3(0, 0, -(R + NewEnd(true, false)) * 0.5f)),
-                ("East", new Vector3((R + NewEnd(false, true)) * 0.5f, 0, 0)),
-                ("West", new Vector3(-(R + NewEnd(false, false)) * 0.5f, 0, 0))
+                ("North", new Vector3(0, 0, Mathf.Lerp(R, NewEnd(true, true), at))),
+                ("South", new Vector3(0, 0, -Mathf.Lerp(R, NewEnd(true, false), at))),
+                ("East", new Vector3(Mathf.Lerp(R, NewEnd(false, true), at), 0, 0)),
+                ("West", new Vector3(-Mathf.Lerp(R, NewEnd(false, false), at), 0, 0))
             };
             int n = 0;
             foreach (var (dir, offset) in spots)
             {
                 GameObject l = Object.Instantiate(light.gameObject, light.parent);
-                l.name = $"{dir} Corridor Light";
+                l.name = $"{dir} Corridor Light{suffix}";
                 l.transform.position = light.position + offset;
                 if (l.TryGetComponent(out Light lc))
                 {
@@ -507,7 +577,7 @@ namespace DeadLetter.EditorTools
                 if (fixture != null)
                 {
                     GameObject f = Object.Instantiate(fixture.gameObject, fixture.parent);
-                    f.name = $"{dir} Corridor Ceiling Fixture";
+                    f.name = $"{dir} Corridor Ceiling Fixture{suffix}";
                     f.transform.position = fixture.position + offset;
                     Undo.RegisterCreatedObjectUndo(f, "Extend Corridors");
                 }

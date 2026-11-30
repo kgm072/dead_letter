@@ -332,6 +332,24 @@ namespace DeadLetter.Atmosphere
         }
 
         /// <summary>등마다 깜빡임: 실제 조명의 세기를 바꾼다 (그림자도 같이 깜빡인다).</summary>
+        // 다른 연출(HorrorEvents 의 전등 깜빡임 등)이 잠깐 곱하는 밝기
+        private static readonly Dictionary<Light, float> ExternalMultipliers = new();
+
+        /// <summary>등 하나의 밝기를 잠깐 바꾼다 (1 이면 원래대로).</summary>
+        public static void SetLightMultiplier(Light light, float multiplier)
+        {
+            if (light == null) return;
+            if (multiplier >= 0.999f) ExternalMultipliers.Remove(light);
+            else ExternalMultipliers[light] = Mathf.Max(0f, multiplier);
+        }
+
+        public static bool ControlsLight(Light light)
+        {
+            if (Instance == null || !Instance.isActiveAndEnabled || light == null) return false;
+            foreach (Lamp l in Instance.lamps) if (l.light == light) return true;
+            return false;
+        }
+
         private void PushLamps(float globalDip)
         {
             float t = Time.time;
@@ -356,8 +374,9 @@ namespace DeadLetter.Atmosphere
                     }
                     lamps[i] = lamp;
                 }
+                if (ExternalMultipliers.TryGetValue(lamp.light, out float external)) k *= external;
                 lamp.light.intensity = lamp.baseIntensity * k;
-                lamp.light.shadows = lampShadows ? LightShadows.Soft : LightShadows.None;
+                lamp.light.shadows = lampShadows && !lamp.light.name.Contains("Room Fill") ? LightShadows.Soft : LightShadows.None;
             }
         }
 

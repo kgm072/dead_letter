@@ -81,6 +81,24 @@ namespace DeadLetter.Characters
 
         public void SetTalkingQuery(Func<bool> query) => talkingQuery = query;
 
+        // ---------- 물건 들기 / 건네기 / 받기 ----------
+        // (오른손 편지, 왼손 작은 물품, 두 손 큰 물품)
+        private Func<(bool right, bool left, bool both)> holdingQuery;
+        public void SetHoldingQuery(Func<(bool right, bool left, bool both)> query) => holdingQuery = query;
+        public CustomerProceduralAnimator CurrentAnimator =>
+            currentInstance != null ? currentInstance.GetComponent<CustomerProceduralAnimator>() : null;
+        public void PlayOffer() => PlayOffer(CustomerProceduralAnimator.Arm.Right);
+        public void PlayOffer(CustomerProceduralAnimator.Arm arm) { CustomerProceduralAnimator a = CurrentAnimator; if (a != null) a.PlayOffer(arm); }
+        public void PlayReceive() { CustomerProceduralAnimator a = CurrentAnimator; if (a != null) a.PlayReceive(); }
+
+        private void Update()
+        {
+            CustomerProceduralAnimator anim = CurrentAnimator;
+            if (anim == null) return;
+            (bool right, bool left, bool both) h = holdingQuery != null ? holdingQuery() : (false, false, false);
+            anim.SetHolding(h.right, h.left, h.both);
+        }
+
         /// <summary>이전 버전 호환용 (1일차로 간주)</summary>
         public void Show(string customerId) => Show(1, customerId);
 
@@ -123,6 +141,7 @@ namespace DeadLetter.Characters
                 {
                     if (entry.repairSkinWeights)
                         CustomerSkinRepair.Repair(smr);
+                    CustomerSkinRepair.WeldSeams(smr);   // 옷 이음새 벌어짐 방지 (익사자 셔츠 앞섶 등)
                     smr.updateWhenOffscreen = true;   // 크기/애니메이션 변경 후 일부가 사라지는 현상 방지
                     smr.quality = SkinQuality.Bone4;
                 }

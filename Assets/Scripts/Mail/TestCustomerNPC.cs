@@ -135,8 +135,19 @@ namespace DeadLetter.Mail
             if (visualSet != null)
             {
                 visualSet.SetTalkingQuery(() => DialogueActive);
+                // 편지는 오른손, 작은 물품은 왼손, 큰 물품(교복·안전모·장갑)은 두 손
+                visualSet.SetHoldingQuery(() =>
+                {
+                    CarriedItems(out bool small, out bool big);
+                    bool letter = letterProp != null && letterProp.activeInHierarchy;
+                    return (letter, small, big);
+                });
                 visualSet.Show(taskState != null ? taskState.CurrentDay : 1, id);
             }
+
+            // 일차·손님별 편지 모델
+            if (letterProp != null && letterProp.TryGetComponent(out DayLetterVisual letterVisual))
+                letterVisual.Apply(taskState != null ? taskState.CurrentDay : 1, id);
         }
 
         public void HideUntilNextCustomer()
@@ -182,14 +193,45 @@ namespace DeadLetter.Mail
                 dayCycle?.NotifyRequestAccepted(letterId);
                 dialogue = string.Empty;
                 if (letterProp != null)
-                    letterProp.SetActive(false);
+                {
+                    // 편지를 앞으로 내밀어 건넨 뒤 사라지게
+                    if (visualSet != null && isActiveAndEnabled)
+                    {
+                        visualSet.PlayOffer();
+                        StartCoroutine(HideLetterAfter(0.45f));
+                    }
+                    else
+                        letterProp.SetActive(false);
+                }
                 return;
             }
 
             if (dayCycle != null && !dayCycle.TryFinishCurrentCustomer(customerId, letterId))
                 return;
+            if (visualSet != null)
+                visualSet.PlayReceive(); // 물건을 받아 가는 동작
 
             BeginDialogue(DialoguePhase.Completion, dialogueScenario?.Completion);
+        }
+
+        private System.Collections.IEnumerator HideLetterAfter(float seconds)
+        {
+            yield return new WaitForSeconds(seconds);
+            if (letterProp != null && state != CustomerState.WaitingForLetter)
+                letterProp.SetActive(false);
+        }
+
+        private Day2WorldItem[] counterItems;
+
+        private void CarriedItems(out bool small, out bool big)
+        {
+            small = big = false;
+            counterItems ??= FindObjectsByType<Day2WorldItem>(FindObjectsInactive.Include);
+            foreach (Day2WorldItem item in counterItems)
+            {
+                if (item == null || item.Source != Day2ItemSource.Counter || !item.IsPresentedByCustomer) continue;
+                if (Day2WorldItem.IsBigItem(item.ItemType)) big = true; else small = true;
+            }
         }
 
         private void MoveAlongRoute()

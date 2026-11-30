@@ -21,7 +21,7 @@ namespace DeadLetter.EditorTools
     public static class DeadLetterAutoSetup
     {
         // 패치할 때마다 올린다. 프로젝트에 저장된 번호보다 크면 자동 설정을 한 번 실행한다.
-        private const int SetupVersion = 26;
+        private const int SetupVersion = 38;
         private const string VersionFile = "Assets/Editor/DeadLetterAutoSetup.version.txt";
         private const string ShaderName = "DeadLetter/FlatDark";
         private static readonly string[] RendererDataPaths =
@@ -62,7 +62,11 @@ namespace DeadLetter.EditorTools
                 if (!File.Exists(GameScenePath)) return false;
                 string text = File.ReadAllText(GameScenePath);
                 return !text.Contains(CorridorExtender.MarkerName) || !text.Contains(HorrorAtmosphereSetup.AppliedMarker)
-                       || !text.Contains(CorridorExtender.UserCorridorMarker);
+                       || !text.Contains(CorridorExtender.UserCorridorMarker)
+                       || !text.Contains(CorridorExtender.ExtraMarkerName)
+                       || !text.Contains(LightingAndBoundsSetup.Marker)
+                       || !text.Contains(Day23ObjectSetup.Marker)
+                       || !HorrorEventsSetup.IsInstalled(text);
             }
             catch { return false; }
         }
@@ -104,10 +108,16 @@ namespace DeadLetter.EditorTools
             bool ok = true;
             try
             {
+                Step("한글 파일 이름 복구", () => Debug.Log("[DeadLetterAutoSetup] " + Day23ObjectSetup.FixEncodedNames()));
                 Step("손님 캐릭터", () => ok = CustomerCharacterSetup.Run(false));
                 Step("복도/맵", () => Debug.Log("[DeadLetterAutoSetup] 복도 연장: " + CorridorExtender.Run(false)));
                 Step("사용자 복도 메시", () => Debug.Log("[DeadLetterAutoSetup] 사용자 복도: " + CorridorExtender.RunUserCorridor()));
+                Step("복도 추가 연장", () => Debug.Log("[DeadLetterAutoSetup] 복도 추가 연장: " + CorridorExtender.RunExtra()));
                 Step("공포 분위기", () => Debug.Log("[DeadLetterAutoSetup] 공포 분위기: " + HorrorAtmosphereSetup.Bake(false)));
+                Step("2·3일차 오브젝트", () => Debug.Log("[DeadLetterAutoSetup] " + Day23ObjectSetup.Run(false)));
+                Step("공포 요소", () => Debug.Log("[DeadLetterAutoSetup] " + HorrorEventsSetup.Run(false)));
+                Step("조명 품질/출입문 막기", () => Debug.Log("[DeadLetterAutoSetup] " + LightingAndBoundsSetup.Run()));
+                Step("우편함 텍스쳐", () => Debug.Log("[DeadLetterAutoSetup] " + MailboxTextureSetup.Run()));
 
                 if (ok)
                 {

@@ -129,6 +129,200 @@ namespace DeadLetter.Characters
         private static readonly int TalkingParam = Animator.StringToHash("Talking");
 
         public bool IsReady => initialized;
+        public bool ProceduralPose => initialized && !useAnimatorController;
+
+        // ---------- 물건 들기 / 건네기 / 받기 ----------
+        public enum HoldMode { None = 0, OneHand = 1, TwoHands = 2 } // 예전 호출 호환용
+        public enum Arm { Right, Left, Both }
+
+        private bool wantRight, wantLeft, wantBoth;      // 오른손 편지 / 왼손 작은 물품 / 두 손 큰 물품
+        private float rightW, leftW, bothW;
+        private float offerStart = -10f, receiveStart = -10f;
+        private Arm offerArm = Arm.Right;
+        private const float ReachDuration = 0.9f;
+
+        public void SetHolding(bool rightHand, bool leftHand, bool bothHands)
+        {
+            wantRight = rightHand; wantLeft = leftHand; wantBoth = bothHands;
+        }
+        public void SetHolding(HoldMode mode) => SetHolding(mode == HoldMode.OneHand, false, mode == HoldMode.TwoHands);
+        public void SetHolding(bool holding) => SetHolding(false, false, holding);
+        /// <summary>들고 있는 것을 앞으로 내미는 동작</summary>
+        public void PlayOffer(Arm arm) { offerStart = Time.time; offerArm = arm; }
+        public void PlayOffer() => PlayOffer(Arm.Right);
+        /// <summary>두 손을 앞으로 뻗어 받아 가져오는 동작</summary>
+        public void PlayReceive() => receiveStart = Time.time;
+
+        public float HoldWeight => Mathf.Max(Mathf.Max(rightW, leftW), Mathf.Max(bothW, ReachAmount));
+        public float RightHoldWeight => Mathf.Max(rightW, bothW);
+        public float LeftHoldWeight => Mathf.Max(leftW, bothW);
+        public float BothHoldWeight => bothW;
+        public HoldMode CurrentHold => bothW > 0.01f ? HoldMode.TwoHands : rightW > 0.01f ? HoldMode.OneHand : HoldMode.None;
+        /// <summary>두 손 사이 (큰 물품)</summary>
+        public Vector3 HoldPoint { get; private set; }
+        /// <summary>오른손 위 편지 자리 (두 손으로 물품을 들 때는 물품 위)</summary>
+        public Vector3 LetterPoint { get; private set; }
+        /// <summary>왼손 위 작은 물품 자리</summary>
+        public Vector3 LeftItemPoint { get; private set; }
+        public Quaternion HoldRotation { get; private set; } = Quaternion.identity;
+        public Vector3 BodyRight { get; private set; } = Vector3.right;
+        public Vector3 BodyForward { get; private set; } = Vector3.forward;
+
+        private float ReachAmount => Mathf.Max(Pulse(offerStart), Pulse(receiveStart));
+
+        private static float Pulse(float start)
+        {
+            float k = (Time.time - start) / ReachDuration;
+            if (k < 0f || k > 1f) return 0f;
+            return Mathf.Sin(k * Mathf.PI); // 0 → 1 → 0
+        }
+
+        private void UpdateHoldWeights(float dt)
+        {
+            float speed = dt * 3.5f;
+            bothW = Mathf.MoveTowards(bothW, wantBoth ? 1f : 0f, speed);
+            rightW = Mathf.MoveTowards(rightW, wantRight && !wantBoth ? 1f : 0f, speed);
+            leftW = Mathf.MoveTowards(leftW, wantLeft && !wantBoth ? 1f : 0f, speed);
+        }
+
+        // 기본 팔 값에 들기/뻗기 자세를 섞는다
+        private void ArmBlend(ref float forwardSwing, ref float elbow, bool waddle, bool rightArm)
+        {
+            float single = rightArm ? rightW : leftW;   // 한 손으로 쥠
+            float both = bothW;                          // 두 손으로 받침
+            float hold = Mathf.Max(single, both);
+
+            float offer = Pulse(offerStart);
+            if (offerArm == Arm.Right && !rightArm || offerArm == Arm.Left && rightArm) offer = 0f;
+            float reach = Mathf.Max(offer, Pulse(receiveStart));
+
+            float a = Mathf.Max(hold, reach);
+            if (a <= 0.001f) return;
+
+            // 한 손: 팔은 편하게 내리고 팔꿈치만 굽혀 허리 앞에서 손바닥 위에 올림 / 두 손: 배 앞에서 받침
+            float oneSwing = waddle ? 12f : 14f, oneElbow = waddle ? 30f : 70f;
+            float twoSwing = waddle ? 22f : 26f, twoElbow = waddle ? 22f : 64f;
+            float holdSwing = both >= single ? twoSwing : oneSwing;
+            float holdElbow = both >= single ? twoElbow : oneElbow;
+            float reachSwing = waddle ? 55f : 68f, reachElbow = waddle ? 8f : 18f;
+
+            float k = hold > 0.001f ? reach : 1f;
+            forwardSwing = Mathf.Lerp(forwardSwing, Mathf.Lerp(holdSwing, reachSwing, k), a);
+            elbow = Mathf.Lerp(elbow, Mathf.Lerp(holdElbow, reachElbow, k), a);
+        }
+
+        private Vector3 PalmPoint(B handBone, B foreBone, Vector3 U, Vector3 F)
+        {
+            Transform h = bones[(int)handBone], fore = bones[(int)foreBone];
+            if (h == null) return transform.position + U * 1.0f + F * 0.3f;
+            Vector3 along = fore != null ? (h.position - fore.position).normalized : F;
+            // 손바닥 가운데(손목에서 7cm) 바로 위
+            return h.position + along * 0.07f + U * 0.025f;
+        }
+
+        /// <summary>손바닥이 아래를 보는 큰 장갑 손(인형탈): 편지 윗부분을 장갑 가운데에 끼우고 아래쪽이 밑으로 보이게</summary>
+        private Vector3 MittenPoint(B handBone, B foreBone, Vector3 U, Vector3 F)
+        {
+            Transform h = bones[(int)handBone], fore = bones[(int)foreBone];
+            if (h == null) return transform.position + U * 1.0f + F * 0.3f;
+            Vector3 along = fore != null ? Vector3.ProjectOnPlane(h.position - fore.position, U).normalized : F;
+            if (along.sqrMagnitude < 1e-6f) along = F;
+            return h.position + along * 0.12f - U * 0.11f + F * 0.02f;
+        }
+
+        public bool PalmDown => palmDown;
+
+        private void UpdateHoldPoint(Vector3 R, Vector3 U, Vector3 F)
+        {
+            Transform l = bones[(int)B.LHand], r = bones[(int)B.RHand];
+            Vector3 p;
+            if (l != null && r != null) p = (l.position + r.position) * 0.5f + F * 0.06f;
+            else
+            {
+                Transform chest = bones[(int)B.Chest] != null ? bones[(int)B.Chest] : transform;
+                p = chest.position + F * 0.35f - U * 0.15f;
+            }
+            HoldPoint = p;
+            LetterPoint = bothW > 0.5f ? p + U * 0.16f : palmDown ? MittenPoint(B.RHand, B.RLowerArm, U, F) : PalmPoint(B.RHand, B.RLowerArm, U, F);
+            LeftItemPoint = PalmPoint(B.LHand, B.LLowerArm, U, F);
+            HoldRotation = Quaternion.LookRotation(F, U);
+            BodyRight = R;
+            BodyForward = F;
+        }
+
+        // ---------- 플레이어 쪽으로 고개 돌리기 ----------
+        [Header("고개 돌리기")]
+        [SerializeField] private bool lookAtPlayer = true;
+        [SerializeField, Range(0f, 90f)] private float lookYawLimit = 65f;
+        [SerializeField, Range(0f, 45f)] private float lookPitchLimit = 25f;
+        [SerializeField, Min(1f)] private float lookDistance = 9f;
+        private float lookYaw, lookPitch;
+
+        private void LookAtPlayer(Vector3 R, Vector3 U, Vector3 F)
+        {
+            Transform head = bones[(int)B.Head], neck = bones[(int)B.Neck];
+            if (!lookAtPlayer || head == null) return;
+            Camera cam = Camera.main;
+            float targetYaw = 0f, targetPitch = 0f;
+            if (cam != null)
+            {
+                Vector3 to = cam.transform.position - head.position;
+                Vector3 flat = Vector3.ProjectOnPlane(to, U);
+                float yaw = Vector3.SignedAngle(F, flat, U);
+                if (to.magnitude < lookDistance && Mathf.Abs(yaw) < 120f)
+                {
+                    targetYaw = Mathf.Clamp(yaw, -lookYawLimit, lookYawLimit);
+                    float pitch = Mathf.Atan2(Vector3.Dot(to, U), flat.magnitude) * Mathf.Rad2Deg;
+                    targetPitch = Mathf.Clamp(pitch, -lookPitchLimit, lookPitchLimit);
+                }
+            }
+            float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+            lookYaw = Mathf.Lerp(lookYaw, targetYaw, 1f - Mathf.Exp(-dt * 4f));
+            lookPitch = Mathf.Lerp(lookPitch, targetPitch, 1f - Mathf.Exp(-dt * 4f));
+
+            Vector3 side = Quaternion.AngleAxis(lookYaw, U) * R;
+            Quaternion delta = Quaternion.AngleAxis(-lookPitch, side) * Quaternion.AngleAxis(lookYaw, U);
+            // 목에서 한 번에 돌린다: 머리·안경이 목과 함께 통째로 돌아가서 비틀리지 않음
+            Transform pivot = neck != null ? neck : head;
+            pivot.rotation = delta * pivot.rotation;
+        }
+
+        // ---------- 고개로 못 따라가면 몸을 돌림 ----------
+        [SerializeField, Range(20f, 90f)] private float bodyTurnStart = 50f;   // 이 각도보다 크면 몸을 돌림
+        [SerializeField, Range(0f, 60f)] private float bodyTurnKeepHead = 30f; // 몸을 돌린 뒤 고개가 맡는 각도
+        [SerializeField, Min(10f)] private float bodyTurnSpeed = 120f;         // 초당 회전 각도
+        private float bodyYaw;
+        /// <summary>플레이어 쪽으로 몸을 돌린 만큼의 회전 (들고 있는 물건도 같이 돌리기용)</summary>
+        public Quaternion BodyTurn { get; private set; } = Quaternion.identity;
+        private Quaternion restLocalRotation;
+        private bool restRotationCached;
+
+        private void UpdateBodyTurn(float dt)
+        {
+            if (!restRotationCached) { restLocalRotation = transform.localRotation; restRotationCached = true; }
+            Vector3 up = transform.parent != null ? transform.parent.TransformDirection(Vector3.up) : Vector3.up;
+            Vector3 baseFwd = (transform.parent != null ? transform.parent.rotation : Quaternion.identity) * restLocalRotation * localForward;
+            float target = 0f;
+            Camera cam = Camera.main;
+            if (lookAtPlayer && cam != null && walkWeight < 0.1f)
+            {
+                Vector3 to = cam.transform.position - transform.position;
+                Vector3 flat = Vector3.ProjectOnPlane(to, up);
+                if (flat.magnitude < lookDistance)
+                {
+                    float total = Vector3.SignedAngle(Vector3.ProjectOnPlane(baseFwd, up), flat, up);
+                    target = bodyYaw; // 기본: 그대로
+                    if (Mathf.Abs(total) > bodyTurnStart)
+                        target = total - Mathf.Sign(total) * bodyTurnKeepHead;          // 고개 한계를 넘으면 몸을 돌림
+                    else if (Mathf.Abs(total - bodyYaw) > bodyTurnKeepHead)
+                        target = total - Mathf.Sign(total - bodyYaw) * bodyTurnKeepHead; // 다시 정면 쪽으로 오면 몸도 따라 돌아옴
+                }
+            }
+            bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, target, bodyTurnSpeed * dt);
+            transform.localRotation = restLocalRotation * Quaternion.AngleAxis(bodyYaw, localUp);
+            Quaternion parentRot = transform.parent != null ? transform.parent.rotation : Quaternion.identity;
+            BodyTurn = Quaternion.AngleAxis(bodyYaw, parentRot * restLocalRotation * localUp);
+        }
 
         public MotionStyle Style
         {
@@ -184,6 +378,9 @@ namespace DeadLetter.Characters
 
         public void ResetMotion()
         {
+            bodyYaw = 0f;
+            if (restRotationCached) transform.localRotation = restLocalRotation;
+            restRotationCached = false;
             walkWeight = 0f;
             talkWeight = 0f;
             phase = 0f;
@@ -283,6 +480,7 @@ namespace DeadLetter.Characters
             walkWeight = Mathf.MoveTowards(walkWeight, targetWalk, dt * 4f);
             bool talking = isTalking != null && isTalking();
             talkWeight = Mathf.MoveTowards(talkWeight, talking ? 1f : 0f, dt * 3f);
+            UpdateHoldWeights(dt);
 
             float cycle = Mathf.Max(0.2f, height * strideByHeight);
             phase += speed / cycle * Mathf.PI * 2f * dt;
@@ -324,8 +522,9 @@ namespace DeadLetter.Characters
                 return;
             }
 
-            // 1) 바인드 포즈로 되돌리기
+            // 1) 바인드 포즈로 되돌리기 (+ 플레이어 쪽으로 몸 돌리기)
             transform.localPosition = baseLocalPosition;
+            UpdateBodyTurn(Mathf.Max(Time.deltaTime, 0.0001f));
             for (int i = 0; i < bones.Length; i++)
                 if (bones[i] != null)
                     bones[i].localRotation = bindRotations[i];
@@ -345,6 +544,8 @@ namespace DeadLetter.Characters
             {
                 PoseWaddle(R, U, F, t, w, s, c, breath);
                 GroundFeet(U, floorY);
+                LookAtPlayer(R, U, F);
+                UpdateHoldPoint(R, U, F);
                 return;
             }
 
@@ -358,12 +559,15 @@ namespace DeadLetter.Characters
             Tilt(B.Head, U, Mathf.Sin(t * 0.37f) * 3f * (1f - w));
 
             // 3) 팔
-            float gesture = talkWeight * (0.6f + 0.4f * Mathf.Sin(t * 2.3f));
-            PoseArm(B.LUpperArm, B.LLowerArm, B.LHand, -R, U, F,
-                armSwing * w * -s, idleElbowBend + w * 10f * Mathf.Max(0f, -s));
-            PoseArm(B.RUpperArm, B.RLowerArm, B.RHand, R, U, F,
-                armSwing * w * s + talkGesture * 0.5f * gesture,
-                idleElbowBend + w * 10f * Mathf.Max(0f, s) + talkGesture * gesture);
+            float rightBusy = RightHoldWeight, leftBusy = LeftHoldWeight;
+            float gesture = talkWeight * (0.6f + 0.4f * Mathf.Sin(t * 2.3f)) * (1f - rightBusy);
+            float lSwing = armSwing * w * -s * (1f - leftBusy), lElbow = idleElbowBend + w * 10f * Mathf.Max(0f, -s);
+            float rSwing = armSwing * w * s * (1f - rightBusy) + talkGesture * 0.5f * gesture;
+            float rElbow = idleElbowBend + w * 10f * Mathf.Max(0f, s) + talkGesture * gesture;
+            ArmBlend(ref lSwing, ref lElbow, false, false);
+            ArmBlend(ref rSwing, ref rElbow, false, true);
+            PoseArm(B.LUpperArm, B.LLowerArm, B.LHand, -R, U, F, lSwing, lElbow, -1f, leftW * 0.9f);
+            PoseArm(B.RUpperArm, B.RLowerArm, B.RHand, R, U, F, rSwing, rElbow, -1f, rightW * 0.9f);
 
             // 4) 다리 (왼다리 = sin, 오른다리 = 반대 위상)
             PoseLeg(B.LUpperLeg, B.LLowerLeg, B.LFoot, B.LToes, leftToeBindLocal, U, F,
@@ -373,6 +577,8 @@ namespace DeadLetter.Characters
 
             // 5) 디딘 발이 바닥에 닿게 몸 전체 높이 보정
             GroundFeet(U, floorY);
+            LookAtPlayer(R, U, F);
+            UpdateHoldPoint(R, U, F);
         }
 
         private void GroundFeet(Vector3 U, float floorY)
@@ -403,8 +609,11 @@ namespace DeadLetter.Characters
             float gesture = talkWeight * (0.6f + 0.4f * Mathf.Sin(t * 2.6f));
             float leftDown = armDownAngle - w * 5f * Mathf.Max(0f, -s);
             float rightDown = armDownAngle - w * 5f * Mathf.Max(0f, s) - talkGesture * 0.9f * gesture; // 말할 때 오른팔 들기
-            PoseArm(B.LUpperArm, B.LLowerArm, B.LHand, -R, U, F, w * 6f * -s, 4f, leftDown);
-            PoseArm(B.RUpperArm, B.RLowerArm, B.RHand, R, U, F, w * 6f * s + 8f * gesture, 4f + 10f * gesture, rightDown);
+            float wl = w * 6f * -s, el = 4f, wr = w * 6f * s + 8f * gesture, er = 4f + 10f * gesture;
+            ArmBlend(ref wl, ref el, true, false);
+            ArmBlend(ref wr, ref er, true, true);
+            PoseArm(B.LUpperArm, B.LLowerArm, B.LHand, -R, U, F, wl, el, leftDown);
+            PoseArm(B.RUpperArm, B.RLowerArm, B.RHand, R, U, F, wr, er, rightDown);
 
             // 다리: 보폭 작게, 무릎 조금
             PoseLeg(B.LUpperLeg, B.LLowerLeg, B.LFoot, B.LToes, leftToeBindLocal, U, F,
@@ -437,7 +646,7 @@ namespace DeadLetter.Characters
         }
 
         private void PoseArm(B upper, B lower, B hand, Vector3 outward, Vector3 U, Vector3 F,
-            float forwardSwingDeg, float elbowDeg, float downDeg = -1f)
+            float forwardSwingDeg, float elbowDeg, float downDeg = -1f, float palmUp = 0f)
         {
             Transform up = bones[(int)upper], lo = bones[(int)lower], ha = bones[(int)hand];
             if (up == null || lo == null) return;
@@ -458,7 +667,8 @@ namespace DeadLetter.Characters
                 Vector3 thumbDir = usePalm
                     ? Vector3.ProjectOnPlane(ha.TransformDirection(palmLocal), axis)
                     : Vector3.ProjectOnPlane(thumb.position - ha.position, axis);
-                Vector3 want = Vector3.ProjectOnPlane(usePalm ? -U : F, axis);
+                // palmUp: 물건을 손바닥에 얹을 때 엄지를 바깥으로 → 손바닥이 위를 봄
+                Vector3 want = Vector3.ProjectOnPlane(usePalm ? -U : Vector3.Slerp(F, outward, palmUp), axis);
                 if (thumbDir.sqrMagnitude > 1e-8f && want.sqrMagnitude > 1e-8f)
                 {
                     // 실제 팔처럼 위팔 60%, 아래팔 40%로 나눠 비튼다 (어깨가 꼬이는 것 방지)
@@ -477,7 +687,7 @@ namespace DeadLetter.Characters
                     Vector3 thumbDir = usePalm
                         ? Vector3.ProjectOnPlane(ha.TransformDirection(palmLocal), foreAxis)
                         : Vector3.ProjectOnPlane(thumb.position - ha.position, foreAxis);
-                    Vector3 want = Vector3.ProjectOnPlane(usePalm ? -U : F, foreAxis);
+                    Vector3 want = Vector3.ProjectOnPlane(usePalm ? -U : Vector3.Slerp(F, outward, palmUp), foreAxis);
                     if (thumbDir.sqrMagnitude > 1e-8f && want.sqrMagnitude > 1e-8f)
                     {
                         float rest = Mathf.Clamp(Vector3.SignedAngle(thumbDir, want, foreAxis), -70f, 70f) * palmInward;

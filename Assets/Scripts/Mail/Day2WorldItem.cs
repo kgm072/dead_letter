@@ -1,3 +1,4 @@
+using DeadLetter.Characters;
 using DeadLetter.Interaction;
 using UnityEngine;
 
@@ -28,6 +29,11 @@ namespace DeadLetter.Mail
         public Vector3 CounterWorldPosition => counterParent != null
             ? counterParent.TransformPoint(counterLocalPosition)
             : counterLocalPosition;
+
+        /// <summary>두 손으로 드는 큰 물품</summary>
+        public static bool IsBigItem(Day2ItemType type) =>
+            type == Day2ItemType.BulliedUniform || type == Day2ItemType.SafetyHelmet ||
+            type == Day2ItemType.InsulatedGloves || type == Day2ItemType.UnknownCargo;
 
         public string GetInteractionPrompt(GameObject interactor) => $"{Day2Labels.GetItemLabel(itemType)} 획득";
 
@@ -72,8 +78,14 @@ namespace DeadLetter.Mail
 
         public void Interact(GameObject interactor)
         {
+            bool fromCustomer = ShouldBeCarried();
             if (dayCycle != null && dayCycle.TryAcquireCurrentItem(instanceId, requestId, itemType, source))
+            {
+                // 손님이 들고 있던 물품이면 건네주는 동작
+                if (fromCustomer && customer != null && customer.TryGetComponent(out CustomerVisualSet visuals))
+                    visuals.PlayOffer(IsBigItem(itemType) ? CustomerProceduralAnimator.Arm.Both : CustomerProceduralAnimator.Arm.Left);
                 RefreshVisibility();
+            }
         }
 
         public void Configure(string newInstanceId, string newRequestId, Day2ItemType newItemType, Day2ItemSource newSource)
@@ -193,6 +205,30 @@ namespace DeadLetter.Mail
         {
             if (customer == null)
                 return;
+
+            // 손님 손을 따라감: 큰 물품은 두 손 사이, 작은 물품은 왼손 위
+            if (customer.TryGetComponent(out CustomerVisualSet visualSet))
+            {
+                CustomerProceduralAnimator anim = visualSet.CurrentAnimator;
+                bool big = IsBigItem(itemType);
+                float w = anim != null ? (big ? anim.BothHoldWeight : anim.LeftHoldWeight) : 0f;
+                if (anim != null && anim.ProceduralPose && w > 0.3f)
+                {
+                    // 왼손에 두 개를 쥐면 살짝 옆으로 나눠 놓음
+                    float side = itemType switch
+                    {
+                        Day2ItemType.Cigarettes => -0.035f,
+                        Day2ItemType.Lighter => 0.035f,
+                        Day2ItemType.Soap => -0.035f,
+                        Day2ItemType.Bandage => 0.035f,
+                        _ => 0f
+                    };
+                    Vector3 hold = (big ? anim.HoldPoint : anim.LeftItemPoint) + anim.BodyRight * side;
+                    hold.y += 0.5f * Mathf.Abs(transform.lossyScale.y); // 물품 모델 바닥이 손바닥 위에 오게
+                    transform.SetPositionAndRotation(hold, Quaternion.LookRotation(anim.BodyForward, Vector3.up));
+                    return;
+                }
+            }
 
             // The current NPC mesh faces opposite its root +Z axis, hence the negative Z
             // offset. Separate offsets keep the mascot's two items readable in both hands.

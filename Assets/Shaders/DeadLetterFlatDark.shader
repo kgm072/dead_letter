@@ -118,6 +118,7 @@ Shader "DeadLetter/FlatDark"
 
                 // 1) 실제 조명: 색은 버리고 세기 x 감쇠 x 그림자 x 면 방향만 사용
                 half lit = (half)_DL_Ambient;
+                half direct = 0;
 
                 InputData inputData = (InputData)0;
                 inputData.positionWS = positionWS;
@@ -129,10 +130,12 @@ Shader "DeadLetter/FlatDark"
                 LIGHT_LOOP_BEGIN(pixelLightCount)
                     Light light = GetAdditionalLight(lightIndex, positionWS, half4(1, 1, 1, 1));
                     half ndl = saturate((dot(normalWS, light.direction) + _DL_Wrap) / (1.0 + _DL_Wrap));
-                    lit += Luma(light.color) * light.distanceAttenuation * light.shadowAttenuation * ndl * _DL_LightScale;
+                    direct += Luma(light.color) * light.distanceAttenuation * light.shadowAttenuation * ndl * _DL_LightScale;
                 LIGHT_LOOP_END
                 #endif
-                lit = saturate(lit);
+                // 조명이 겹치는 곳이 하얗게 날아가지 않도록 부드럽게 눌러 준다 (어두운 곳은 거의 그대로)
+                half soft = 1.0h - exp(-direct * 1.1h);
+                lit = saturate(lit + (1.0h - lit) * soft);
 
                 // 2) 카메라에서 멀수록 어둠 속으로
                 float dist = distance(_WorldSpaceCameraPos.xyz, positionWS);
@@ -150,7 +153,10 @@ Shader "DeadLetter/FlatDark"
                 half glow = (half)max(_DL_GlowBoost, 1.0);
                 b = lerp(b, max(b, (half)_DL_Brightness * glow), _SelfBrightness);
 
-                return half4(col.rgb * b, 1.0h);
+                // 어두운 그라데이션의 계단 무늬(밴딩) 방지용 아주 약한 노이즈
+                float2 px = input.positionCS.xy;
+                half dither = (half)(frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715)))) - 0.5) * (1.5h / 255.0h);
+                return half4(max(col.rgb * b + dither, 0.0h), 1.0h);
             }
             ENDHLSL
         }

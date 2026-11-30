@@ -11,6 +11,24 @@ namespace DeadLetter.Mail
         [SerializeField, Min(0.5f)] private float balloonRiseDuration = 3.2f;
         [SerializeField, Min(0.2f)] private float balloonRiseHeight = 1.7f;
 
+        [Header("모델 (자동 설정이 채움, 비어 있으면 기본 도형)")]
+        [SerializeField] private Mesh balloonModelMesh;      // 줄 아래 끝이 원점, 높이 1
+        [SerializeField] private Material balloonModelMaterial;
+        [SerializeField, Min(0.1f)] private float balloonModelHeight = 0.9f;
+        [SerializeField] private Mesh cargoBoxMesh;          // 크기 1 정육면체에 맞춘 상자
+        [SerializeField] private Material cargoBoxMaterial;
+
+        public void ConfigureModels(Mesh balloonMesh, Material balloonMat, Mesh cargoMesh, Material cargoMat)
+        {
+            balloonModelMesh = balloonMesh;
+            balloonModelMaterial = balloonMat;
+            cargoBoxMesh = cargoMesh;
+            cargoBoxMaterial = cargoMat;
+        }
+
+        private bool UseBalloonModel => balloonModelMesh != null && balloonModelMaterial != null;
+        private Vector3 FinalBalloonScale => UseBalloonModel ? Vector3.one * balloonModelHeight : balloonFinalScale;
+
         private TestCustomerNPC customer;
         private DayCycleManager dayCycle;
         private Transform visualRoot;
@@ -100,7 +118,7 @@ namespace DeadLetter.Mail
             leftLid.localRotation = Quaternion.identity;
             rightLid.localRotation = Quaternion.identity;
             balloon.localPosition = new Vector3(0f, 0.24f, 0f);
-            balloon.localScale = balloonFinalScale * 0.08f;
+            balloon.localScale = FinalBalloonScale * 0.08f;
             balloonString.gameObject.SetActive(false);
 
             float elapsed = 0f;
@@ -113,7 +131,7 @@ namespace DeadLetter.Mail
                 yield return null;
             }
 
-            balloonString.gameObject.SetActive(true);
+            balloonString.gameObject.SetActive(!UseBalloonModel); // 모델에는 줄이 포함되어 있음
             Vector3 start = new(0f, 0.24f, 0f);
             Vector3 end = start + Vector3.up * balloonRiseHeight;
             elapsed = 0f;
@@ -126,8 +144,8 @@ namespace DeadLetter.Mail
                 position.x += Mathf.Sin(normalized * Mathf.PI * 3f) * 0.035f;
                 balloon.localPosition = position;
                 balloon.localScale = Vector3.Lerp(
-                    balloonFinalScale * 0.08f,
-                    balloonFinalScale,
+                    FinalBalloonScale * 0.08f,
+                    FinalBalloonScale,
                     Mathf.Clamp01(normalized * 3f));
                 UpdateString(position);
                 yield return null;
@@ -177,15 +195,25 @@ namespace DeadLetter.Mail
             SetMaterialColor(boxMaterial, new Color(0.24f, 0.12f, 0.065f, 1f));
             SetMaterialColor(balloonMaterial, new Color(0.58f, 0.015f, 0.02f, 1f));
 
-            CreatePrimitive("Sealed Cargo Box", visualRoot, new Vector3(0f, 0.13f, 0f),
+            Transform cargo = CreatePrimitive("Sealed Cargo Box", visualRoot, new Vector3(0f, 0.13f, 0f),
                 new Vector3(0.64f, 0.26f, 0.48f), boxMaterial);
+            if (cargoBoxMesh != null && cargoBoxMaterial != null)
+            {
+                cargo.GetComponent<MeshFilter>().sharedMesh = cargoBoxMesh;
+                cargo.GetComponent<Renderer>().sharedMaterial = cargoBoxMaterial;
+            }
             leftLid = CreatePrimitive("Left Lid", visualRoot, new Vector3(-0.165f, 0.29f, 0f),
                 new Vector3(0.31f, 0.045f, 0.48f), boxMaterial);
             rightLid = CreatePrimitive("Right Lid", visualRoot, new Vector3(0.165f, 0.29f, 0f),
                 new Vector3(0.31f, 0.045f, 0.48f), boxMaterial);
 
             balloon = CreatePrimitive("Red Balloon", visualRoot, new Vector3(0f, 0.24f, 0f),
-                balloonFinalScale, balloonMaterial, PrimitiveType.Sphere);
+                FinalBalloonScale, balloonMaterial, PrimitiveType.Sphere);
+            if (UseBalloonModel)
+            {
+                balloon.GetComponent<MeshFilter>().sharedMesh = balloonModelMesh;
+                balloon.GetComponent<Renderer>().sharedMaterial = balloonModelMaterial;
+            }
             balloonString = CreatePrimitive("Balloon String", visualRoot, Vector3.zero,
                 new Vector3(0.008f, 0.25f, 0.008f), boxMaterial, PrimitiveType.Cylinder);
         }
