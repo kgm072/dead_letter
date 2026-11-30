@@ -144,7 +144,7 @@ namespace DeadLetter.DebugTools
             panelRect.anchorMax = new Vector2(0f, 1f);
             panelRect.pivot = new Vector2(0f, 1f);
             panelRect.anchoredPosition = new Vector2(18f, -18f);
-            panelRect.sizeDelta = new Vector2(560f, 1020f);
+            panelRect.sizeDelta = new Vector2(600f, 1060f);
 
             VerticalLayoutGroup layout = panel.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(18, 18, 16, 16);
@@ -155,7 +155,7 @@ namespace DeadLetter.DebugTools
             layout.childForceExpandWidth = true;
 
             AddLabel(panel.transform, "DEVELOPER TEST MODE  [F1]", 24, GetAccent(), 38f, TextAlignmentOptions.Left);
-            statusText = AddLabel(panel.transform, "", 15, GetPrimary(), 200f, TextAlignmentOptions.TopLeft);
+            statusText = AddLabel(panel.transform, "", 14, GetPrimary(), 180f, TextAlignmentOptions.TopLeft);
             feedbackText = AddLabel(panel.transform, "대기 중", 14, GetMuted(), 28f, TextAlignmentOptions.Left);
 
             AddLabel(panel.transform, "DAY 제어", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
@@ -209,6 +209,24 @@ namespace DeadLetter.DebugTools
             AddButton(horrorRow2, "방 바꾸기 켜기/끄기", () => RunHorror("방 바꾸기 강제 전환", h => { h.DebugForceSwap = !h.DebugForceSwap; return true; }));
             AddButton(horrorRow2, "얼굴 항상/확률", () => RunHorror("얼굴 항상 나오기 전환", h => { h.DebugAlwaysFace = !h.DebugAlwaysFace; return true; }));
 
+            // 끝없는 복도
+            Transform endlessRow1 = CreateRow(panel.transform, "Endless Row 1");
+            AddButton(endlessRow1, "끝없는복도 전조", () => RunHorror("끝없는 복도 전조 (2일차부터, 움직이면 돌입)", h => h.DebugEndlessPrecursor()));
+            AddButton(endlessRow1, "바로 돌입", () => RunHorror("끝없는 복도 바로 돌입 (2일차부터)", h => h.DebugEndlessActive()));
+            AddButton(endlessRow1, "강제 탈출", () => RunHorror("끝없는 복도 탈출 (암전 풀림)", h => h.DebugEndlessEscape()));
+            AddButton(endlessRow1, "켜기/끄기", () => RunHorror("끝없는 복도 켜기/끄기", h => { h.EndlessEnabled = !h.EndlessEnabled; return true; }));
+            Transform endlessRow2 = CreateRow(panel.transform, "Endless Row 2");
+            AddButton(endlessRow2, "시작 일차", () => RunHorror("시작 일차 변경 (2↔3)", h => { h.EndlessFromDay = h.EndlessFromDay % 3 + 1; return true; }));
+            AddButton(endlessRow2, "발생 간격", () => RunHorror("발생 간격 변경", h =>
+            {
+                Vector2 v = h.EndlessInterval;
+                h.EndlessInterval = v.x <= 15f ? new Vector2(40f, 80f) : v.x <= 40f ? new Vector2(70f, 150f) : v.x <= 70f ? new Vector2(150f, 300f) : new Vector2(10f, 20f);
+                return true;
+            }));
+            AddButton(endlessRow2, "전조 시간", () => RunHorror("전조 최대 시간 변경", h => { h.EndlessPrecursorTime = Cycle(h.EndlessPrecursorTime, 6f, 12f, 20f); return true; }));
+            AddButton(endlessRow2, "무입력 탈출", () => RunHorror("무입력 탈출 시간 변경", h => { h.EndlessIdleEscape = Cycle(h.EndlessIdleEscape, 3f, 6f, 10f); return true; }));
+            AddButton(endlessRow2, "돌입 시간", () => RunHorror("돌입 지속 시간 변경", h => { h.EndlessActiveTime = Cycle(h.EndlessActiveTime, 12f, 25f, 45f); return true; }));
+
             AddLabel(panel.transform, "※ 버튼은 실제 상태 전이 조건을 통과할 때만 성공합니다.", 13, GetMuted(), 24f, TextAlignmentOptions.Left);
         }
 
@@ -225,6 +243,13 @@ namespace DeadLetter.DebugTools
                     _ => dayCycle.DebugSelectDayTwoRequest(dayTwoRequestId)
                 };
             }));
+        }
+
+        private static float Cycle(float current, params float[] values)
+        {
+            for (int i = 0; i < values.Length; i++)
+                if (current < values[i] - 0.01f) return values[i];
+            return values[0];
         }
 
         private void RunHorror(string label, Func<HorrorEvents, bool> operation)

@@ -100,6 +100,7 @@ Shader "DeadLetter/FlatDark"
             float _DL_LightScale;
             float _DL_Wrap;
             float _DL_GlowBoost;
+            float _DL_GlowFog;   // 1 이면 램프·모니터 빛도 거리 어둠에 묻힘 (끝없는 복도)
 
             half Luma(half3 c) { return dot(c, half3(0.2126h, 0.7152h, 0.0722h)); }
 
@@ -151,7 +152,8 @@ Shader "DeadLetter/FlatDark"
 
                 // 5) 램프/모니터: 어둠을 무시하고 은은하게 빛남 (HDR → 블룸)
                 half glow = (half)max(_DL_GlowBoost, 1.0);
-                b = lerp(b, max(b, (half)_DL_Brightness * glow), _SelfBrightness);
+                half glowFall = (half)lerp(1.0, lerp(_DL_MinBrightness, 1.0, fall), _DL_GlowFog);
+                b = lerp(b, max(b, (half)_DL_Brightness * glow * glowFall), _SelfBrightness);
 
                 // 어두운 그라데이션의 계단 무늬(밴딩) 방지용 아주 약한 노이즈
                 float2 px = input.positionCS.xy;

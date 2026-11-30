@@ -15,7 +15,7 @@ namespace DeadLetter.Atmosphere
     /// 방 위치는 씬의 'Final Map Visuals' 방 모델에서 자동으로 읽는다.
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class HorrorEvents : MonoBehaviour
+    public sealed partial class HorrorEvents : MonoBehaviour
     {
         [Header("01 방 바꾸기")]
         [SerializeField] private bool roomSwapEnabled = true;
@@ -110,7 +110,7 @@ namespace DeadLetter.Atmosphere
         public string DebugStatus =>
             !ready ? "공포 요소: 맵을 못 찾아 꺼짐" :
             $"방 바꾸기 {(DebugForceSwap ? "강제 켜짐" : $"{roomSwapFromDay}일차부터")} · 얼굴 {(DebugAlwaysFace ? "항상" : $"{faceChance * 100f:0}%")} · " +
-            $"전등 {(flickering ? "깜빡이는 중" : flickerZone == 0 ? "복도 대기" : flickerZone == 1 ? "창고 대기" : "구역 밖")}";
+            $"전등 {(flickering ? "깜빡이는 중" : flickerZone == 0 ? "복도 대기" : flickerZone == 1 ? "창고 대기" : "구역 밖")}\n" + EndlessStatus;
 
         /// <summary>지금 있는 복도의 방 문 앞으로 옮기고 교차로 모퉁이에 얼굴을 띄운다.</summary>
         public bool DebugShowFace()
@@ -150,6 +150,7 @@ namespace DeadLetter.Atmosphere
 
         private void Start()
         {
+            BlackenOutside();
             player = FindAnyObjectByType<FirstPersonController>();
             if (player != null) playerController = player.GetComponent<CharacterController>();
             taskState = FindAnyObjectByType<LetterTaskState>();
@@ -162,9 +163,24 @@ namespace DeadLetter.Atmosphere
             CreateFace();
             CollectLights();
             CreateBuzz();
+            CreateEndless();
         }
 
-        private int Day => taskState != null ? taskState.CurrentDay : 1;
+        /// <summary>
+        /// 맵 밖(하늘)이 파랗게 보이지 않도록 카메라 배경을 검은색으로.
+        /// 손님이 들어오며 바깥 문을 열 때 문 밖이 완전히 어둡게 보인다.
+        /// </summary>
+        private static void BlackenOutside()
+        {
+            foreach (Camera cam in FindObjectsByType<Camera>(FindObjectsInactive.Include))
+            {
+                if (cam.targetTexture != null || cam.cameraType != CameraType.Game) continue;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = Color.black;
+            }
+        }
+
+        private int Day => (taskState != null ? taskState : taskState = FindAnyObjectByType<LetterTaskState>()) != null ? taskState.CurrentDay : 1;
 
         // ---------- 맵 읽기 ----------
 
@@ -257,6 +273,7 @@ namespace DeadLetter.Atmosphere
 
             UpdateFace(p);
             UpdateFlicker(now, room);
+            UpdateEndless(now, p);
         }
 
         // ---------- 01 방 바꾸기 ----------
@@ -446,53 +463,26 @@ namespace DeadLetter.Atmosphere
         // ---------- 방 바뀔 때 화면 지지직 ----------
 
         private float glitchStart = -10f;
-        private Texture2D glitchTex;
-        private Color32[] glitchPixels;
-        private System.Random glitchRng = new(11);
+        private bool glitchBuzz;   // 지지직 화면 때문에 켠 소리인지
 
         public void StartGlitch()
         {
             if (!swapGlitch) return;
             glitchStart = Time.unscaledTime;
-            if (buzz != null && !buzz.isPlaying) { buzz.volume = flickerVolume * 1.4f; buzz.time = Random.Range(0f, 0.8f); buzz.Play(); }
+            if (buzz != null && !buzz.isPlaying) { buzz.volume = flickerVolume * 1.4f; buzz.time = Random.Range(0f, 0.8f); buzz.Play(); glitchBuzz = true; }
         }
 
-        private void OnGUI()
+        /// <summary>방 바뀔 때 지지직 세기 (0 = 없음). 화면 표시는 HorrorEvents.EndlessCorridor 의 화면 효과 캔버스가 한다.</summary>
+        private float SwapGlitchStrength()
         {
             float k = (Time.unscaledTime - glitchStart) / glitchDuration;
-            if (k < 0f || k > 1f || Event.current.type != EventType.Repaint)
+            if (k > 1f && glitchBuzz)
             {
-                if (k > 1f && k < 1.2f && buzz != null && buzz.isPlaying && !flickering) buzz.Stop();
-                return;
+                glitchBuzz = false;
+                if (buzz != null && buzz.isPlaying && !flickering) buzz.Stop();   // 지지직이 끝나면 소리도 끝
             }
-            const int w = 160, h = 90;
-            if (glitchTex == null)
-            {
-                glitchTex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat };
-                glitchPixels = new Color32[w * h];
-            }
-            // 노이즈 + 가로 줄무늬, 처음에 강하고 점점 사라짐
-            float strength = Mathf.Sin(Mathf.Clamp01(k) * Mathf.PI) * 0.85f + (k < 0.15f ? 0.3f : 0f);
-            for (int y = 0; y < h; y++)
-            {
-                bool band = glitchRng.NextDouble() < 0.12;
-                byte bandShift = (byte)(band ? 60 : 0);
-                for (int x = 0; x < w; x++)
-                {
-                    byte v = (byte)glitchRng.Next(0, 200);
-                    byte a = (byte)Mathf.Clamp((band ? 0.9f : 0.55f) * strength * 255f * (0.5f + v / 400f), 0, 255);
-                    glitchPixels[y * w + x] = new Color32((byte)Mathf.Min(255, v + bandShift), v, (byte)(v * 0.9f), a);
-                }
-            }
-            glitchTex.SetPixels32(glitchPixels);
-            glitchTex.Apply(false);
-            Color prev = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.55f * strength);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            float jitter = (float)(glitchRng.NextDouble() - 0.5) * 40f * strength;
-            GUI.DrawTexture(new Rect(jitter, 0, Screen.width, Screen.height), glitchTex);
-            GUI.color = prev;
+            if (k < 0f || k > 1f) return 0f;
+            return Mathf.Sin(Mathf.Clamp01(k) * Mathf.PI) * 0.85f + (k < 0.15f ? 0.3f : 0f);
         }
 
         // ---------- 03 전등 깜빡이기 ----------
@@ -558,6 +548,13 @@ namespace DeadLetter.Atmosphere
 
         private void UpdateFlicker(Region region, int room)
         {
+            if (EndlessBusy)
+            {
+                // 끝없는 복도 중에는 깜빡임을 멈춘다 (복도 등은 끝없는 복도가 직접 끈다)
+                if (flickering) { flickering = false; if (buzz != null && buzz.isPlaying && !glitchBuzz) buzz.Stop(); }
+                flickerZone = -1;
+                return;
+            }
             int zone = -1;
             if (flickerEnabled && Day >= flickerFromDay)
             {
@@ -627,6 +624,7 @@ namespace DeadLetter.Atmosphere
         private void OnDisable()
         {
             if (Instance == this) Instance = null;
+            ResetEndless();
             StopFlicker();
             HideFaceNow();
         }

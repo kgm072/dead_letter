@@ -112,6 +112,7 @@ namespace DeadLetter.Atmosphere
         private static readonly int GlowBoostId = Shader.PropertyToID("_DL_GlowBoost");
         private static readonly int LightScaleId = Shader.PropertyToID("_DL_LightScale");
         private static readonly int WrapId = Shader.PropertyToID("_DL_Wrap");
+        private static readonly int GlowFogId = Shader.PropertyToID("_DL_GlowFog");
 
         private struct Lamp
         {
@@ -304,13 +305,19 @@ namespace DeadLetter.Atmosphere
             }
         }
 
+        // 다른 연출(끝없는 복도)이 잠깐 시야 거리를 확 줄일 때: 0 = 평소, 1 = FogNear~FogFar 너머는 완전히 검게
+        public static float FogWeight;
+        public static float FogNear = 1f, FogFar = 4.5f;
+
         private void PushGlobals(float dynamicBrightness, float pulse)
         {
+            float fw = Mathf.Clamp01(FogWeight);
             Shader.SetGlobalFloat(EnabledId, 1f);
             Shader.SetGlobalFloat(BrightnessId, brightness * dynamicBrightness);
-            Shader.SetGlobalFloat(MinBrightnessId, minBrightness);
-            Shader.SetGlobalFloat(NearId, nearDistance);
-            Shader.SetGlobalFloat(FarId, farDistance);
+            Shader.SetGlobalFloat(MinBrightnessId, Mathf.Lerp(minBrightness, 0f, fw));
+            Shader.SetGlobalFloat(NearId, Mathf.Lerp(nearDistance, FogNear, fw));
+            Shader.SetGlobalFloat(FarId, Mathf.Lerp(farDistance, FogFar, fw));
+            Shader.SetGlobalFloat(GlowFogId, fw);
             Shader.SetGlobalFloat(FloorId, floorY);
             Shader.SetGlobalFloat(CeilingId, ceilingY);
             Shader.SetGlobalFloat(CeilingDarkenId, ceilingDarken);
