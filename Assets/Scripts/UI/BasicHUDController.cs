@@ -33,6 +33,10 @@ namespace DeadLetter.UI
         private void Awake()
         {
             ResolveReferences();
+            // 업무 목록 (완료 초록 / 미완료 빨강)
+            if (!TryGetComponent(out TaskChecklistHUD checklist))
+                checklist = gameObject.AddComponent<TaskChecklistHUD>();
+            checklist.Init(taskPanel, taskState, dayCycle);
             ApplyTheme();
             RefreshTaskHUD();
             RefreshWorldHUD(true);

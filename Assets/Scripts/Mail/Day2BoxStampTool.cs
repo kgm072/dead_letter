@@ -33,9 +33,12 @@ namespace DeadLetter.Mail
 
         public bool CanInteract(GameObject interactor)
         {
+            // 박스 도장은 이제 박스를 우클릭해서 여는 '도장 고르기 창'으로만 찍는다 (작업대 도장은 장식)
+            return false;
+#pragma warning disable CS0162
             dayCycle ??= FindAnyObjectByType<DayCycleManager>();
             Day2RequestRuntimeState state = dayCycle != null ? dayCycle.CurrentPackageRequest : null;
-            return state != null && state.RequestAccepted && state.Packed &&
+            return state != null && state.RequestAccepted && state.Packed && !state.HasOnlyRequiredBoxPictograms &&
                    !state.ConveyorDispatched && !state.DeliveredToCustomer && !state.Completed;
         }
 

@@ -233,6 +233,33 @@ namespace DeadLetter.Mail
             };
         }
 
+        /// <summary>오늘 민원 목록 (업무 목록 HUD용): 이름, 완료 여부, 지금 처리 중인지, 이미 왔는지</summary>
+        public List<(string label, bool done, bool current, bool appeared)> GetTodayRequestList()
+        {
+            var list = new List<(string, bool, bool, bool)>();
+            if (taskState == null)
+                return list;
+            if (IsPackageDayActive)
+            {
+                foreach (Day2RequestRuntimeState request in GetCurrentPackageOrder())
+                {
+                    bool current = ReferenceEquals(request, currentPackageRequest);
+                    string kind = request.Definition.RequestType == MailRequestType.Dispatch ? "발송" : "수령";
+                    list.Add(($"{request.Definition.CustomerDisplayName} {kind}", request.Completed, current,
+                        request.HasAppeared || request.Completed || current));
+                }
+                return list;
+            }
+
+            for (int i = 0; i < dayOneOrder.Count; i++)
+            {
+                bool current = string.Equals(dayOneOrder[i].Id, currentCustomerId, System.StringComparison.Ordinal);
+                bool appeared = i < nextCustomerIndex;
+                list.Add(($"{dayOneOrder[i].DisplayName} 편지", appeared && !current, current, appeared));
+            }
+            return list;
+        }
+
         public bool IsRequestPartOfCurrentDay(string requestId)
         {
             if (string.IsNullOrWhiteSpace(requestId))
@@ -382,6 +409,34 @@ namespace DeadLetter.Mail
             return Succeed($"{Day2Labels.GetItemLabel(item)} 확보 완료");
         }
 
+        /// <summary>손님이 내민 물품 여러 개를 한 번에 확보 (알림은 한 번만)</summary>
+        public bool TryAcquireCustomerItemsTogether(IReadOnlyList<Day2WorldItem> items)
+        {
+            if (items == null || items.Count == 0)
+                return false;
+            var labels = new List<string>();
+            string firstReason = null;
+            foreach (Day2WorldItem item in items)
+            {
+                if (item == null)
+                    continue;
+                if (!CanAcquireCurrentItem(item.InstanceId, item.RequestId, item.ItemType, item.Source, out string reason))
+                {
+                    firstReason ??= reason;
+                    continue;
+                }
+                if (!currentPackageRequest.SecureItem(item.ItemType, item.InstanceId))
+                    continue;
+                claimedWorldItemOwners.Add(item.InstanceId, currentPackageRequest.Definition.RequestId);
+                labels.Add(Day2Labels.GetItemLabel(item.ItemType));
+            }
+
+            if (labels.Count == 0)
+                return Fail(firstReason ?? "물품을 받지 못했습니다.");
+            NotifyPackageStateChanged();
+            return Succeed($"{string.Join(" · ", labels)} 확보 완료");
+        }
+
         public bool CanAcquireEmptyBox(string boxId, out string reason)
         {
             if (!TryGetAcceptedCurrentRequest(string.Empty, out Day2RequestRuntimeState request, out reason, false))
@@ -455,7 +510,9 @@ namespace DeadLetter.Mail
                 return Fail("포장 상태를 기록하지 못했습니다.");
 
             NotifyPackageStateChanged();
-            return Succeed("포장 완료 — 편지와 박스 도장을 처리하세요.");
+            return Succeed(currentPackageRequest.Definition.RequestType == MailRequestType.Dispatch
+                ? "포장 완료 — [발송 박스] 도장·편지 처리 후 컨베이어 벨트로 보내세요."
+                : "포장 완료 — [수령 박스] 컨베이어 X. 도장·편지 처리 후 창구 민원인에게 직접 전달하세요.");
         }
 
         public bool CanApplyBoxPictogram(LetterStamp pictogram, out string reason)
@@ -835,6 +892,12 @@ namespace DeadLetter.Mail
                 DayTwoStateChanged?.Invoke();
             if (IsDayThreeActive)
                 DayThreeStateChanged?.Invoke();
+        }
+
+        /// <summary>화면 알림만 띄움 (성공/실패 판정 없이)</summary>
+        public void Announce(string message)
+        {
+            ActionFeedback?.Invoke(message);
         }
 
         private bool Fail(string message)

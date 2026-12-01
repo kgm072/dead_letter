@@ -42,7 +42,9 @@ namespace DeadLetter.Mail
                 wordWrap = true,
                 normal = { textColor = new Color(0.96f, 0.92f, 0.84f, 1f) }
             };
-            Rect panel = new(Screen.width * 0.5f - 310f, Screen.height - 145f, 620f, 64f);
+            // 손님 대사창이 떠 있으면 대사를 가리지 않도록 화면 위쪽에 띄움
+            float y = TestCustomerNPC.AnyDialogueShowing ? Screen.height * 0.13f : Screen.height - 145f;
+            Rect panel = new(Screen.width * 0.5f - 310f, y, 620f, 64f);
             Color previous = GUI.color;
             GUI.color = new Color(0.025f, 0.02f, 0.03f, 0.92f);
             GUI.DrawTexture(panel, Texture2D.whiteTexture);

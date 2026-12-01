@@ -122,6 +122,14 @@ namespace DeadLetter.Mail
             if (GUI.Button(new Rect(1055f, 620f, 160f, 48f), "닫기  [ESC]", buttonStyle))
                 CloseWorkspace();
 
+            // 고른 우표/도장이 마우스 커서를 따라다님 (오른쪽 클릭으로 내려놓기)
+            if (selectedTool != WorkTool.None)
+            {
+                Event e = Event.current;
+                if (e.type == EventType.MouseDown && e.button == 1) { selectedTool = WorkTool.None; e.Use(); }
+                else DrawHeldTool(e.mousePosition);
+            }
+
             GUI.matrix = previousMatrix;
         }
 
@@ -147,16 +155,58 @@ namespace DeadLetter.Mail
             DrawToolIcon(medicineButton, medicineStampTexture);
             DrawToolIcon(alcoholButton, alcoholStampTexture);
 
-            GUI.Label(new Rect(panel.x + 24f, panel.y + 330f, panel.width - 48f, 24f), $"선택  {GetToolName(selectedTool)}", labelStyle);
+            GUI.Label(new Rect(panel.x + 24f, panel.y + 330f, panel.width - 48f, 24f), $"선택  {GetToolName(selectedTool)}  (우클릭: 내려놓기)", labelStyle);
             string stampResult = taskState.HasOnlyRequiredStamps ? "우표 구성 완료" : $"필수  {GetStampList(taskState.RequiredStamps)}";
             GUI.Label(new Rect(panel.x + 24f, panel.y + 354f, panel.width - 48f, 24f), stampResult, labelStyle);
             GUI.Label(new Rect(panel.x + 24f, panel.y + 378f, panel.width - 48f, 24f), taskState.PostmarkApplied ? "도장 날인 완료" : "도장 미날인", labelStyle);
             GUI.Label(new Rect(panel.x + 24f, panel.y + 402f, panel.width - 48f, 24f), "같은 우표를 다시 적용하면 제거", labelStyle);
         }
 
+        private static Texture2D postmarkTexture;
+        /// <summary>도장 날인 모양 (Resources/DeadLetter/Postmark_DeadLetter.png)</summary>
+        private static Texture2D PostmarkTexture => postmarkTexture != null ? postmarkTexture : (postmarkTexture = Resources.Load<Texture2D>("DeadLetter/Postmark_DeadLetter"));
+
+        private void DrawHeldTool(Vector2 mouse)
+        {
+            Color prev = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.9f);
+            Rect r = new Rect(mouse.x + 10f, mouse.y + 8f, 70f, 43f);
+            // 그림자
+            if (selectedTool != WorkTool.Postmark)
+                DrawRect(new Rect(r.x + 4f, r.y + 4f, r.width, r.height), new Color(0f, 0f, 0f, 0.35f));
+            switch (selectedTool)
+            {
+                case WorkTool.FireStamp: DrawStamp(r, fireStampTexture, new Color(0.52f, 0.12f, 0.055f, 1f), "불"); break;
+                case WorkTool.WaterStamp: DrawStamp(r, waterStampTexture, new Color(0.08f, 0.34f, 0.65f, 1f), "물"); break;
+                case WorkTool.ElectricityStamp: DrawStamp(r, electricityStampTexture, new Color(0.72f, 0.62f, 0.08f, 1f), "전기"); break;
+                case WorkTool.ShockStamp: DrawStamp(r, impactStampTexture, new Color(0.22f, 0.19f, 0.48f, 1f), "충격"); break;
+                case WorkTool.MedicineStamp: DrawStamp(r, medicineStampTexture, new Color(0.2f, 0.52f, 0.25f, 1f), "약"); break;
+                case WorkTool.AlcoholStamp: DrawStamp(r, alcoholStampTexture, new Color(0.5f, 0.23f, 0.48f, 1f), "술"); break;
+                case WorkTool.Postmark:
+                    if (PostmarkTexture != null)
+                        GUI.DrawTexture(new Rect(mouse.x + 8f, mouse.y + 8f, 130f, 40f), PostmarkTexture, ScaleMode.ScaleToFit, true);
+                    else
+                    {
+                        DrawRect(new Rect(mouse.x + 30f, mouse.y + 4f, 22f, 26f), new Color(0.35f, 0.2f, 0.12f, 1f));
+                        DrawRect(new Rect(mouse.x + 14f, mouse.y + 30f, 54f, 18f), new Color(0.55f, 0.1f, 0.08f, 1f));
+                    }
+                    break;
+            }
+            GUI.color = prev;
+        }
+
         private Rect DrawToolButton(Rect panel, ref float y, string label, WorkTool tool, float height, float gap)
         {
             Rect rect = new Rect(panel.x + 24f, y, panel.width - 48f, height);
+            // 고른 도구는 테두리로 표시
+            if (selectedTool == tool)
+            {
+                Color sel = new Color(1f, 0.55f, 0.15f, 1f);
+                DrawRect(new Rect(rect.x - 3f, rect.y - 3f, rect.width + 6f, 3f), sel);
+                DrawRect(new Rect(rect.x - 3f, rect.yMax, rect.width + 6f, 3f), sel);
+                DrawRect(new Rect(rect.x - 3f, rect.y, 3f, rect.height), sel);
+                DrawRect(new Rect(rect.xMax, rect.y, 3f, rect.height), sel);
+            }
             if (GUI.Button(rect, label, buttonStyle))
                 selectedTool = tool;
             y += height + gap;
@@ -175,9 +225,15 @@ namespace DeadLetter.Mail
 
             if (taskState.PostmarkApplied)
             {
-                DrawRect(new Rect(postmarkArea.x + 24f, postmarkArea.y + 24f, postmarkArea.width - 48f, 5f), new Color(0.22f, 0.07f, 0.07f, 1f));
-                DrawRect(new Rect(postmarkArea.x + 24f, postmarkArea.y + 52f, postmarkArea.width - 48f, 5f), new Color(0.22f, 0.07f, 0.07f, 1f));
-                GUI.Label(new Rect(postmarkArea.x, postmarkArea.y + 62f, postmarkArea.width, 28f), "접수 완료", centerStyle);
+                Texture2D pm = PostmarkTexture;
+                if (pm != null)
+                    GUI.DrawTexture(new Rect(postmarkArea.x + 8f, postmarkArea.y + 8f, postmarkArea.width - 16f, postmarkArea.height - 16f), pm, ScaleMode.ScaleToFit, true);
+                else
+                {
+                    DrawRect(new Rect(postmarkArea.x + 24f, postmarkArea.y + 24f, postmarkArea.width - 48f, 5f), new Color(0.22f, 0.07f, 0.07f, 1f));
+                    DrawRect(new Rect(postmarkArea.x + 24f, postmarkArea.y + 52f, postmarkArea.width - 48f, 5f), new Color(0.22f, 0.07f, 0.07f, 1f));
+                    GUI.Label(new Rect(postmarkArea.x, postmarkArea.y + 62f, postmarkArea.width, 28f), "접수 완료", centerStyle);
+                }
             }
         }
 

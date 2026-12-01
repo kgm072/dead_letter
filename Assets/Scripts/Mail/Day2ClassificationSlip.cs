@@ -101,6 +101,9 @@ namespace DeadLetter.Mail
                 $"필수 박스 도장  {Day2Labels.GetStampList(required)}\n" +
                 $"현재 박스 도장  {Day2Labels.GetStampList(applied)}\n" +
                 $"상태    {status}\n\n" +
+                (definition.RequestType == MailRequestType.Dispatch
+                    ? "<color=#7CE08A>처리 방법  발송 박스 → 작업실 컨베이어 벨트로 발송</color>\n"
+                    : "<color=#FF7A5C>처리 방법  수령 박스 → 컨베이어 X, 창구 민원인에게 직접 전달</color>\n") +
                 "박스 도장은 우편물 분류·인계 확인용입니다.\n편지 우표와는 별도로 기록됩니다.";
         }
 
@@ -122,7 +125,7 @@ namespace DeadLetter.Mail
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
             panelRect.anchorMax = new Vector2(0.5f, 0.5f);
             panelRect.pivot = new Vector2(0.5f, 0.5f);
-            panelRect.sizeDelta = new Vector2(660f, 500f);
+            panelRect.sizeDelta = new Vector2(700f, 560f);
             panel.GetComponent<Image>().color = new Color(0.035f, 0.028f, 0.024f, 0.96f);
 
             GameObject textObject = new("Slip Text", typeof(RectTransform), typeof(TextMeshProUGUI));

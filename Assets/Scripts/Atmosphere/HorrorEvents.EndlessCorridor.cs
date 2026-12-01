@@ -31,7 +31,7 @@ namespace DeadLetter.Atmosphere
         [Tooltip("암전이 풀리는 데 걸리는 시간 (초)")]
         [SerializeField, Min(0.5f)] private float endlessRecoverTime = 4f;
         [SerializeField, Range(0f, 1f)] private float endlessPrecursorDark = 0.86f;
-        [SerializeField, Range(0f, 1f)] private float endlessActiveDark = 0.62f;
+        [SerializeField, Range(0f, 1f)] private float endlessActiveDark = 0.3f;
         [Tooltip("돌입 중 시야가 길게 늘어나는 정도 (FOV 증가, 도)")]
         [SerializeField, Range(0f, 40f)] private float endlessStretchFov = 18f;
 
@@ -54,10 +54,13 @@ namespace DeadLetter.Atmosphere
         private float endlessFogWeight;               // 0 평소 ~ 1 몇 m 너머 완전히 어둠
         private float endlessCorridorLightK = 1f;     // 복도 전등 밝기 (돌입 중 꺼짐)
         private Light endlessLantern;                 // 플레이어 주변만 은은하게 (어디서나 똑같이 보이게)
+        private readonly System.Collections.Generic.Dictionary<Light, float> endlessOtherLights = new();
         private GameObject endlessVoid;               // 복도 양 끝을 막는 검은 벽 (교차로·옆 복도·열린 문·사람 등 가림)
         private Material endlessVoidMat;
         [Tooltip("돌입 중 이 거리(m) 너머는 완전히 어둠 → 복도 양 끝·옆 복도·문이 보이지 않음")]
-        [SerializeField, Range(2.5f, 8f)] private float endlessSightDistance = 4.2f;
+        [SerializeField, Range(2.5f, 10f)] private float endlessSightDistance = 6.5f;
+        /// <summary>실제로 쓰는 시야 거리: 너무 어두워 정면이 안 보이던 것 → 조금 더 멀리 보이게</summary>
+        private float EndlessSight => endlessSightDistance * 1.2f;
 
         private bool EndlessBusy => endlessPhase != EndlessPhase.Idle;
         public EndlessPhase EndlessState => endlessPhase;
@@ -232,7 +235,7 @@ namespace DeadLetter.Atmosphere
                     break;
 
                 case EndlessPhase.Active:
-                    endlessDark = Mathf.MoveTowards(endlessDark, endlessActiveDark, Time.deltaTime * 0.8f);
+                    endlessDark = Mathf.MoveTowards(endlessDark, endlessActiveDark * 0.7f, Time.deltaTime * 0.8f);   // 화면 어둡게 덮는 정도 조금 줄임
                     if (drone != null) drone.volume = Mathf.MoveTowards(drone.volume, 0.38f, Time.deltaTime * 0.3f);
                     // 걸을수록 복도가 늘어나 보이게 (돌입 직후 조금 + 걸은 거리만큼)
                     UpdateStretch(Mathf.Clamp01(0.25f * Mathf.Clamp01(t / 4f) + endlessWalked / 30f));
@@ -257,7 +260,7 @@ namespace DeadLetter.Atmosphere
                         endlessRecoverCleaned = true;
                         if (endlessRecoverFromActive) endlessDark = 0f;
                         if (endlessRecoverFromActive && drone != null) { drone.Stop(); drone.volume = 0f; }
-                        if (endlessVoid != null) Destroy(endlessVoid);
+                        DestroyEndlessScenery();
                         endlessVoid = null;
                         SetEndlessWorld(0f);
                         UpdateStretch(0f);
@@ -331,15 +334,19 @@ namespace DeadLetter.Atmosphere
             endlessPhaseStart = Time.time;
             HideFaceNow();
             // 계속 돌 구간: 양 끝이 시야(어둠) 너머에 있도록 복도 가운데만
-            float f = Mathf.Min(endlessSightDistance + 0.3f, (endlessHi - endlessLo - 3f) * 0.5f);
+            float f = Mathf.Min(EndlessSight + 0.3f, (endlessHi - endlessLo - 3f) * 0.5f);
             f = Mathf.Max(0.5f, f);
             endlessLoopLo = endlessLo + f;
             endlessLoopHi = endlessHi - f;
             if (endlessLoopHi - endlessLoopLo < 3f) { float c = (endlessLoopLo + endlessLoopHi) * 0.5f; endlessLoopLo = c - 1.5f; endlessLoopHi = c + 1.5f; }
+            // 되돌리는 거리를 1m 단위로 → 1m 마다 반복되는 복도 껍데기 무늬와 딱 맞아서 옮겨져도 똑같이 보임
+            endlessLoopHi = endlessLoopLo + Mathf.Max(3f, Mathf.Floor(endlessLoopHi - endlessLoopLo));
             endlessHavePrev = false;
             CreateVoidWalls();
+            CreateCorridorShell();
             // 돌입한 순간 한 번만 지지직 (화면 + 소리) → 공포 현상에 들어왔다는 신호
             glitchStart = Time.unscaledTime;
+            PlayGlitchSound();
             if (buzz != null) { buzz.volume = flickerVolume * 1.4f; buzz.time = Random.Range(0f, 0.8f); buzz.Play(); glitchBuzz = true; }
         }
 
@@ -365,7 +372,7 @@ namespace DeadLetter.Atmosphere
             if (drone != null) { drone.Stop(); drone.volume = 0f; }
             SetEndlessWorld(0f);
             endlessBlack = 0f;
-            if (endlessVoid != null) Destroy(endlessVoid);
+            DestroyEndlessScenery();
             endlessVoid = null;
             endlessNextTry = Time.time + Random.Range(endlessInterval.x, endlessInterval.y);
         }
@@ -376,7 +383,7 @@ namespace DeadLetter.Atmosphere
         /// </summary>
         private void CreateVoidWalls()
         {
-            if (endlessVoid != null) Destroy(endlessVoid);
+            DestroyEndlessScenery();
             if (endlessVoidMat == null)
             {
                 Shader sh = Shader.Find("DeadLetter/FlatDark");
@@ -419,8 +426,8 @@ namespace DeadLetter.Atmosphere
         {
             k = Mathf.Clamp01(k);
             endlessFogWeight = k;
-            HorrorAtmosphere.FogNear = endlessSightDistance * 0.3f;
-            HorrorAtmosphere.FogFar = endlessSightDistance;
+            HorrorAtmosphere.FogNear = EndlessSight * 0.4f;
+            HorrorAtmosphere.FogFar = EndlessSight;
             HorrorAtmosphere.FogWeight = k;
 
             float lightK = 1f - k;
@@ -428,23 +435,29 @@ namespace DeadLetter.Atmosphere
             {
                 endlessCorridorLightK = lightK;
                 ApplyZone(0, lightK);
+                // 방 등이 복도 끝을 비추면 위치마다 밝기가 달라져 옮겨진 게 티가 남 → 다른 등도 모두 끔
+                if (endlessOtherLights.Count == 0 && lightK < 1f)
+                    foreach (Light l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                    {
+                        if (!l.enabled || l == endlessLantern || corridorLights.Contains(l) || l.transform.IsChildOf(transform)) continue;
+                        if (l.type != LightType.Point && l.type != LightType.Spot) continue;
+                        endlessOtherLights[l] = l.intensity;
+                    }
+                foreach (var kv in endlessOtherLights)
+                {
+                    if (kv.Key == null) continue;
+                    if (HorrorAtmosphere.ControlsLight(kv.Key)) HorrorAtmosphere.SetLightMultiplier(kv.Key, lightK);
+                    else kv.Key.intensity = kv.Value * lightK;
+                }
+                if (lightK >= 0.999f) endlessOtherLights.Clear();
             }
 
-            if (k > 0.001f && endlessLantern == null && Camera.main != null)
-            {
-                var go = new GameObject("Endless Corridor Lantern");
-                go.transform.SetParent(Camera.main.transform, false);
-                go.transform.localPosition = new Vector3(0f, 0.35f, 0f);
-                endlessLantern = go.AddComponent<Light>();
-                endlessLantern.type = LightType.Point;
-                endlessLantern.shadows = LightShadows.None;
-                endlessLantern.color = new Color(1f, 0.9f, 0.78f);
-            }
+            // (예전 손전등 빛은 없앰: 반복 복도 천장 등이 밝힌다)
             if (endlessLantern != null)
             {
                 endlessLantern.enabled = k > 0.001f;
-                endlessLantern.range = endlessSightDistance + 1f;
-                endlessLantern.intensity = 2.0f * k;
+                endlessLantern.range = EndlessSight + 1f;
+                endlessLantern.intensity = 2.8f * k;   // 정면 시야 살짝 밝게
             }
         }
 

@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace DeadLetter.Mail
 {
-    public sealed class Day2WorldItem : MonoBehaviour, IInteractable, IConditionalInteractable, IInteractionPromptProvider
+    public sealed class Day2WorldItem : MonoBehaviour, IInteractable, IConditionalInteractable, IInteractionPromptProvider,
+        ILongReachInteractable
     {
         [SerializeField] private DayCycleManager dayCycle;
         [SerializeField] private string instanceId;
@@ -32,10 +33,48 @@ namespace DeadLetter.Mail
 
         /// <summary>두 손으로 드는 큰 물품</summary>
         public static bool IsBigItem(Day2ItemType type) =>
-            type == Day2ItemType.BulliedUniform || type == Day2ItemType.SafetyHelmet ||
-            type == Day2ItemType.InsulatedGloves || type == Day2ItemType.UnknownCargo;
+            type == Day2ItemType.BulliedUniform || type == Day2ItemType.UnknownCargo;   // 안전모·장갑은 한 손으로
 
-        public string GetInteractionPrompt(GameObject interactor) => $"{Day2Labels.GetItemLabel(itemType)} 획득";
+        public string GetInteractionPrompt(GameObject interactor)
+        {
+            // 손님이 여러 개를 내밀고 있으면 한 번에 받음
+            if (ShouldBeCarried())
+            {
+                System.Collections.Generic.List<Day2WorldItem> batch = CollectCustomerBatch();
+                if (batch.Count > 1)
+                {
+                    var labels = new System.Collections.Generic.List<string>();
+                    foreach (Day2WorldItem item in batch) labels.Add(Day2Labels.GetItemLabel(item.itemType));
+                    return $"{string.Join(" · ", labels)} 한 번에 받기";
+                }
+                return $"{Day2Labels.GetItemLabel(itemType)} 받기";
+            }
+            return $"{Day2Labels.GetItemLabel(itemType)} 획득";
+        }
+
+        // 창구 너머 손님이 내민 물품은 멀리서도 고를 수 있게
+        public bool AllowsLongReach => ShouldBeCarried() && IsVisible();
+        public Vector3 AimPoint => transform.position;
+        public float AimRadius => 0.18f;
+
+        private static Day2WorldItem[] allItems;
+
+        /// <summary>같은 민원으로 손님이 지금 들고 있는, 받을 수 있는 물품 전부 (자기 자신 포함)</summary>
+        private System.Collections.Generic.List<Day2WorldItem> CollectCustomerBatch()
+        {
+            var batch = new System.Collections.Generic.List<Day2WorldItem> { this };
+            if (allItems == null || System.Array.Exists(allItems, x => x == null))
+                allItems = FindObjectsByType<Day2WorldItem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (Day2WorldItem other in allItems)
+            {
+                if (other == null || other == this || other.source != Day2ItemSource.Counter) continue;
+                if (!string.Equals(other.requestId, requestId, System.StringComparison.Ordinal)) continue;
+                if (!other.ShouldBeCarried() || !other.IsVisible() || !other.CanAcquire()) continue;
+                if (batch.Exists(b => b.itemType == other.itemType)) continue;
+                batch.Add(other);
+            }
+            return batch;
+        }
 
         private void Awake()
         {
@@ -78,14 +117,25 @@ namespace DeadLetter.Mail
 
         public void Interact(GameObject interactor)
         {
+            if (dayCycle == null)
+                return;
             bool fromCustomer = ShouldBeCarried();
-            if (dayCycle != null && dayCycle.TryAcquireCurrentItem(instanceId, requestId, itemType, source))
+            if (fromCustomer)
             {
-                // 손님이 들고 있던 물품이면 건네주는 동작
-                if (fromCustomer && customer != null && customer.TryGetComponent(out CustomerVisualSet visuals))
-                    visuals.PlayOffer(IsBigItem(itemType) ? CustomerProceduralAnimator.Arm.Both : CustomerProceduralAnimator.Arm.Left);
-                RefreshVisibility();
+                // 손님이 내민 물품은 여러 개여도 한 번에 받음
+                System.Collections.Generic.List<Day2WorldItem> batch = CollectCustomerBatch();
+                if (!dayCycle.TryAcquireCustomerItemsTogether(batch))
+                    return;
+                bool anyBig = batch.Exists(x => IsBigItem(x.itemType));
+                if (customer != null && customer.TryGetComponent(out CustomerVisualSet visuals))
+                    visuals.PlayOffer(anyBig ? CustomerProceduralAnimator.Arm.Both : CustomerProceduralAnimator.Arm.Left);
+                foreach (Day2WorldItem item in batch)
+                    if (item != null) item.RefreshVisibility();
+                return;
             }
+
+            if (dayCycle.TryAcquireCurrentItem(instanceId, requestId, itemType, source))
+                RefreshVisibility();
         }
 
         public void Configure(string newInstanceId, string newRequestId, Day2ItemType newItemType, Day2ItemSource newSource)

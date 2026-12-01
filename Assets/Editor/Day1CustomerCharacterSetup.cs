@@ -217,7 +217,10 @@ namespace DeadLetter.EditorTools
             Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(c.baseMapPath);
             if (tex == null) return null;
 
-            Shader lit = Shader.Find(CharactersUnlit ? "Universal Render Pipeline/Unlit" : "Universal Render Pipeline/Lit");
+            // 텍스쳐 그대로 보이면서 그림자는 드리우는 전용 셰이더 (없으면 URP Unlit)
+            Shader lit = CharactersUnlit
+                ? (Shader.Find("DeadLetter/CharacterUnlit") ?? Shader.Find("Universal Render Pipeline/Unlit"))
+                : Shader.Find("Universal Render Pipeline/Lit");
             if (lit == null) return null;
 
             string folder = System.IO.Path.GetDirectoryName(c.materialPath)?.Replace('\\', '/');

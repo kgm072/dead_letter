@@ -20,6 +20,8 @@ namespace DeadLetter.Atmosphere
         [Header("01 방 바꾸기")]
         [SerializeField] private bool roomSwapEnabled = true;
         [SerializeField, Min(1)] private int roomSwapFromDay = 3;
+        [Tooltip("문으로 들어갈 때 다른 방으로 보내질 확률")]
+        [SerializeField, Range(0f, 1f)] private float roomSwapChance = 0.3f;
 
         [Header("02 복도 너머 얼굴")]
         [SerializeField] private bool faceEnabled = true;
@@ -109,7 +111,7 @@ namespace DeadLetter.Atmosphere
         public bool Ready => ready;
         public string DebugStatus =>
             !ready ? "공포 요소: 맵을 못 찾아 꺼짐" :
-            $"방 바꾸기 {(DebugForceSwap ? "강제 켜짐" : $"{roomSwapFromDay}일차부터")} · 얼굴 {(DebugAlwaysFace ? "항상" : $"{faceChance * 100f:0}%")} · " +
+            $"방 바꾸기 {(DebugForceSwap ? "강제 켜짐" : $"{roomSwapFromDay}일차부터 {roomSwapChance * 100f:0}%")} · 얼굴 {(DebugAlwaysFace ? "항상" : $"{faceChance * 100f:0}%")} · " +
             $"전등 {(flickering ? "깜빡이는 중" : flickerZone == 0 ? "복도 대기" : flickerZone == 1 ? "창고 대기" : "구역 밖")}\n" + EndlessStatus;
 
         /// <summary>지금 있는 복도의 방 문 앞으로 옮기고 교차로 모퉁이에 얼굴을 띄운다.</summary>
@@ -151,6 +153,7 @@ namespace DeadLetter.Atmosphere
         private void Start()
         {
             BlackenOutside();
+            RemoveGlassFrames();
             player = FindAnyObjectByType<FirstPersonController>();
             if (player != null) playerController = player.GetComponent<CharacterController>();
             taskState = FindAnyObjectByType<LetterTaskState>();
@@ -170,6 +173,14 @@ namespace DeadLetter.Atmosphere
         /// 맵 밖(하늘)이 파랗게 보이지 않도록 카메라 배경을 검은색으로.
         /// 손님이 들어오며 바깥 문을 열 때 문 밖이 완전히 어둡게 보인다.
         /// </summary>
+        /// <summary>창구 유리벽의 검은 틀은 쓰지 않는다 (예전 설정으로 남아 있어도 지움)</summary>
+        private static void RemoveGlassFrames()
+        {
+            foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (t != null && t.name == "Glass Frame" && t.parent != null && t.parent.name == "Counter Glass Wall")
+                    Destroy(t.gameObject);
+        }
+
         private static void BlackenOutside()
         {
             foreach (Camera cam in FindObjectsByType<Camera>(FindObjectsInactive.Include))
@@ -285,6 +296,7 @@ namespace DeadLetter.Atmosphere
             lastRoom = doorRoom;
             Room door = rooms[doorRoom];
             if (!door.swappable || !(DebugForceSwap || roomSwapEnabled && Day >= roomSwapFromDay)) return;
+            if (!DebugForceSwap && Random.value > roomSwapChance) return;   // 매번이 아니라 가끔만
 
             int target = PickRoomFor(doorRoom);
             if (target == doorRoom) return;
@@ -469,6 +481,7 @@ namespace DeadLetter.Atmosphere
         {
             if (!swapGlitch) return;
             glitchStart = Time.unscaledTime;
+            PlayGlitchSound();
             if (buzz != null && !buzz.isPlaying) { buzz.volume = flickerVolume * 1.4f; buzz.time = Random.Range(0f, 0.8f); buzz.Play(); glitchBuzz = true; }
         }
 
@@ -514,6 +527,50 @@ namespace DeadLetter.Atmosphere
 
         private static bool Inside(Bounds b, Vector3 p, float pad) =>
             p.x > b.min.x - pad && p.x < b.max.x + pad && p.z > b.min.z - pad && p.z < b.max.z + pad;
+
+        private AudioSource glitchSfx;
+        private static AudioClip glitchClip;
+
+        /// <summary>화면이 지지직거릴 때 나는 소리: 짧은 잡음 터짐 + 낮게 떨어지는 울림</summary>
+        private void PlayGlitchSound()
+        {
+            if (glitchSfx == null)
+            {
+                glitchSfx = gameObject.AddComponent<AudioSource>();
+                glitchSfx.playOnAwake = false;
+                glitchSfx.spatialBlend = 0f;
+            }
+            glitchClip ??= MakeGlitchClip();
+            glitchSfx.pitch = Random.Range(0.9f, 1.1f);
+            glitchSfx.PlayOneShot(glitchClip, 0.75f);
+        }
+
+        private static AudioClip MakeGlitchClip()
+        {
+            const int rate = 44100;
+            int n = (int)(rate * 0.75f);
+            var d = new float[n];
+            var rng = new System.Random(31);
+            float lp = 0f, held = 0f;
+            int holdLeft = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)rate;
+                // 잘게 끊기는 디지털 잡음 (샘플을 잠깐씩 붙잡아 거칠게)
+                if (holdLeft-- <= 0) { held = (float)(rng.NextDouble() * 2.0 - 1.0); holdLeft = rng.Next(1, 40); }
+                lp = Mathf.Lerp(lp, held, 0.5f);
+                bool gate = Mathf.Sin(t * 2f * Mathf.PI * 23f) + (float)rng.NextDouble() * 0.6f > 0.1f;
+                float noise = gate ? lp : lp * 0.15f;
+                float noiseEnv = Mathf.Clamp01(t / 0.01f) * Mathf.Exp(-t * 5.5f);
+                // 낮게 떨어지는 울림
+                float f = Mathf.Lerp(140f, 45f, Mathf.Clamp01(t / 0.6f));
+                float tone = Mathf.Sin(2f * Mathf.PI * f * t) * Mathf.Exp(-t * 3.2f) * Mathf.Clamp01(t / 0.02f);
+                d[i] = Mathf.Clamp(noise * noiseEnv * 0.8f + tone * 0.55f, -1f, 1f);
+            }
+            AudioClip c = AudioClip.Create("Room Swap Glitch", n, 1, rate, false);
+            c.SetData(d, 0);
+            return c;
+        }
 
         private void CreateBuzz()
         {

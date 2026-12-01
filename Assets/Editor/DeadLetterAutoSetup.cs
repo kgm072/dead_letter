@@ -21,7 +21,7 @@ namespace DeadLetter.EditorTools
     public static class DeadLetterAutoSetup
     {
         // 패치할 때마다 올린다. 프로젝트에 저장된 번호보다 크면 자동 설정을 한 번 실행한다.
-        private const int SetupVersion = 38;
+        private const int SetupVersion = 55;
         private const string VersionFile = "Assets/Editor/DeadLetterAutoSetup.version.txt";
         private const string ShaderName = "DeadLetter/FlatDark";
         private static readonly string[] RendererDataPaths =
@@ -52,6 +52,15 @@ namespace DeadLetter.EditorTools
         /// <summary>버전이 낮거나, 게임 씬 파일에 적용 표시가 없으면 true (예: 친구가 예전 씬을 받아온 경우)</summary>
         private const string AttemptKey = "DeadLetterAutoSetup.AttemptedVersion";
 
+        /// <summary>자동 적용이 안 됐을 때 메뉴에서 직접 실행</summary>
+        [MenuItem("Tools/DEAD LETTER/수정본 지금 적용하기")]
+        public static void ForceRun()
+        {
+            SessionState.SetInt(AttemptKey, 0);
+            WriteVersion(0);
+            RunIfNeeded();
+        }
+
         private static bool NeedsSetup()
         {
             // 이번 유니티 실행 중에 이미 한 번 시도했으면 다시 하지 않는다 (무한 반복 방지)
@@ -65,6 +74,21 @@ namespace DeadLetter.EditorTools
                        || !text.Contains(CorridorExtender.UserCorridorMarker)
                        || !text.Contains(CorridorExtender.ExtraMarkerName)
                        || !text.Contains(LightingAndBoundsSetup.Marker)
+                       || !text.Contains(CounterGlassAndCleanupSetup.Marker)
+                       || !text.Contains(LayoutAndDeskSetup.Marker)
+                       || !text.Contains(WorkshopFitSetup.Marker)
+                       || !text.Contains(WorkshopFit2Setup.Marker)
+                       || !text.Contains(BoxPlacementFixSetup.Marker)
+                       || !text.Contains(InteractableFitSetup.Marker)
+                       || !text.Contains(InvisibleBoxPurgeSetup.Marker)
+                       || !text.Contains(BoxMonitorGlassSetup.Marker)
+                       || !text.Contains(MonitorKeyboardFixSetup.Marker)
+                       || !text.Contains(CounterFinalFixSetup.Marker)
+                       || !text.Contains(GlassShelfAlignSetup.Marker)
+                       || !text.Contains(ConveyorBoxRemoveSetup.Marker)
+                       || !text.Contains(KeyboardForceSetup.Marker)
+                       || !text.Contains(CounterRedoSetup.Marker)
+                       || !text.Contains(ConveyorClearSetup.Marker)
                        || !text.Contains(Day23ObjectSetup.Marker)
                        || !HorrorEventsSetup.IsInstalled(text);
             }
@@ -118,6 +142,21 @@ namespace DeadLetter.EditorTools
                 Step("공포 요소", () => Debug.Log("[DeadLetterAutoSetup] " + HorrorEventsSetup.Run(false)));
                 Step("조명 품질/출입문 막기", () => Debug.Log("[DeadLetterAutoSetup] " + LightingAndBoundsSetup.Run()));
                 Step("우편함 텍스쳐", () => Debug.Log("[DeadLetterAutoSetup] " + MailboxTextureSetup.Run()));
+                Step("창구 유리벽/투명 블록 정리", () => Debug.Log("[DeadLetterAutoSetup] " + CounterGlassAndCleanupSetup.Run()));
+                Step("책상 크기/작업실 배치/우편함", () => Debug.Log("[DeadLetterAutoSetup] " + LayoutAndDeskSetup.Run()));
+                Step("작업실 벽 맞추기/유리벽", () => Debug.Log("[DeadLetterAutoSetup] " + WorkshopFitSetup.Run()));
+                Step("컨베이어 ㅁ자/작업대 구석/우편함/창고 박스", () => Debug.Log("[DeadLetterAutoSetup] " + WorkshopFit2Setup.Run()));
+                Step("컨베이어 위 상자/창고 박스 위치", () => Debug.Log("[DeadLetterAutoSetup] " + BoxPlacementFixSetup.Run()));
+                Step("2·3일차 상호작용 오브젝트 크기/뜬 것", () => Debug.Log("[DeadLetterAutoSetup] " + InteractableFitSetup.Run()));
+                Step("보이지 않는 상자 정리", () => Debug.Log("[DeadLetterAutoSetup] " + InvisibleBoxPurgeSetup.Run()));
+                Step("상자 겹침/창구 모니터 크기/유리벽", () => Debug.Log("[DeadLetterAutoSetup] " + BoxMonitorGlassSetup.Run()));
+                Step("창구 키보드 크기/모니터 상호작용 범위", () => Debug.Log("[DeadLetterAutoSetup] " + MonitorKeyboardFixSetup.Run()));
+                Step("창구 모니터·키보드/상호작용 범위/유리벽 최종", () => Debug.Log("[DeadLetterAutoSetup] " + CounterFinalFixSetup.Run()));
+                Step("유리벽 새로/창고 선반 박스/작업실 상자 각도", () => Debug.Log("[DeadLetterAutoSetup] " + GlassShelfAlignSetup.Run()));
+                Step("컨베이어 위 상자 삭제/예전 유리 정리", () => Debug.Log("[DeadLetterAutoSetup] " + ConveyorBoxRemoveSetup.Run()));
+                Step("창구 키보드 줄이기", () => Debug.Log("[DeadLetterAutoSetup] " + KeyboardForceSetup.Run()));
+                Step("창구·상자 수정 다시 실행(결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + CounterRedoSetup.Run()));
+                Step("컨베이어 위 상자 지우기(결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + ConveyorClearSetup.Run()));
 
                 if (ok)
                 {

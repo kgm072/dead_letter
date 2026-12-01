@@ -29,7 +29,7 @@ namespace DeadLetter.EditorTools
 
             string pipe = ConfigurePipelineShadows();
             int lights = ConfigureLights(scene);
-            string block = AddEntranceBlocker(scene);
+            string block = "출입문 투명 벽 없음 (v54 부터 창구 유리벽으로 대신함)";
 
             if (!scene.GetRootGameObjects().Any(g => g.name == Marker))
             {

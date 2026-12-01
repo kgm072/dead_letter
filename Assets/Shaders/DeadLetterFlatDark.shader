@@ -131,7 +131,10 @@ Shader "DeadLetter/FlatDark"
                 LIGHT_LOOP_BEGIN(pixelLightCount)
                     Light light = GetAdditionalLight(lightIndex, positionWS, half4(1, 1, 1, 1));
                     half ndl = saturate((dot(normalWS, light.direction) + _DL_Wrap) / (1.0 + _DL_Wrap));
-                    direct += Luma(light.color) * light.distanceAttenuation * light.shadowAttenuation * ndl * _DL_LightScale;
+                    // 빛을 등진 면은 자기 그림자를 쓰지 않음 → 둥근 소품·캐릭터 소품의 줄무늬(그림자 여드름)·검은 얼룩 방지
+                    half facing = saturate(dot(normalWS, light.direction) * 4.0h + 0.2h);
+                    half sh = lerp(1.0h, light.shadowAttenuation, facing);
+                    direct += Luma(light.color) * light.distanceAttenuation * sh * ndl * _DL_LightScale;
                 LIGHT_LOOP_END
                 #endif
                 // 조명이 겹치는 곳이 하얗게 날아가지 않도록 부드럽게 눌러 준다 (어두운 곳은 거의 그대로)

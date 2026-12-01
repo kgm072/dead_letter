@@ -18,8 +18,17 @@ namespace DeadLetter.Player
         private float verticalSpeed;
         private bool cursorLocked;
         private bool inputEnabled = true;
+        private bool movementLocked;
 
         public bool InputEnabled => inputEnabled;
+        /// <summary>대화 중: 둘러보기(마우스)는 되고 걷기만 막힘, 커서는 숨김</summary>
+        public bool MovementLocked => movementLocked;
+
+        public void SetMovementLocked(bool locked)
+        {
+            movementLocked = locked;
+            if (locked && inputEnabled) LockCursor();
+        }
         public bool CursorLocked => cursorLocked;
 
         private void Awake()
@@ -50,6 +59,11 @@ namespace DeadLetter.Player
                 ReadLook(mouse);
                 Move(keyboard);
             }
+            else if (movementLocked)
+            {
+                // 대화 중에는 커서를 다시 숨긴다 (ESC 로 풀었더라도 클릭 없이)
+                LockCursor();
+            }
         }
 
         private void ReadLook(Mouse mouse)
@@ -65,6 +79,7 @@ namespace DeadLetter.Player
         private void Move(Keyboard keyboard)
         {
             Vector2 input = Vector2.zero;
+            if (movementLocked) { ApplyGravityOnly(); return; }
             if (keyboard.wKey.isPressed) input.y += 1f;
             if (keyboard.sKey.isPressed) input.y -= 1f;
             if (keyboard.dKey.isPressed) input.x += 1f;
@@ -77,6 +92,14 @@ namespace DeadLetter.Player
             Vector3 planar = (transform.right * input.x + transform.forward * input.y) * moveSpeed;
             Vector3 velocity = planar + Vector3.up * verticalSpeed;
             characterController.Move(velocity * Time.deltaTime);
+        }
+
+        private void ApplyGravityOnly()
+        {
+            if (characterController.isGrounded && verticalSpeed < 0f)
+                verticalSpeed = -2f;
+            verticalSpeed -= gravity * Time.deltaTime;
+            characterController.Move(Vector3.up * verticalSpeed * Time.deltaTime);
         }
 
         private void LockCursor()

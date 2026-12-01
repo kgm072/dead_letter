@@ -8,7 +8,8 @@ using UnityEngine.InputSystem;
 namespace DeadLetter.Mail
 {
     public sealed class TestCustomerNPC : MonoBehaviour, IInteractable, IConditionalInteractable,
-        IInteractionPromptProvider, IInteractionRaycastPassthrough
+        IInteractionPromptProvider, IInteractionRaycastPassthrough, IInteractableThroughObstacles,
+        ILongReachInteractable
     {
         private enum CustomerState
         {
@@ -64,7 +65,8 @@ namespace DeadLetter.Mail
         private string pendingSectionEventId = string.Empty;
         private bool pendingSectionEventAtStart;
         private FirstPersonController playerController;
-        private bool playerInputBeforeDialogue;
+        private bool openingPending;   // 도착했지만 아직 플레이어가 말을 걸지 않음
+        private DialogueAudio dialogueAudio;
 
         public bool DialogueActive => dialoguePhase != DialoguePhase.None;
         public bool WaitingForDialogueChoice => waitingForChoice;
@@ -74,12 +76,30 @@ namespace DeadLetter.Mail
 
         public string GetInteractionPrompt(GameObject interactor)
         {
+            if (openingPending)
+                return "대화하기";
             if (state != CustomerState.WaitingForDispatch)
                 return "편지 받기";
 
             return dayCycle?.CurrentPackageRequest?.Definition.RequestType == MailRequestType.Receive
                 ? "포장 물품 전달"
                 : "발송 결과 알리기";
+        }
+
+        // 창구 자리에서 손님 쪽을 바라보면 바로 말을 걸 수 있게
+        public bool AllowsLongReach => state == CustomerState.WaitingForLetter || state == CustomerState.WaitingForDispatch;
+        public Vector3 AimPoint => transform.position + Vector3.up * 1.25f;
+        public float AimRadius => 0.4f;
+
+        /// <summary>지금 화면에 대사창이 떠 있는 손님이 있는지 (알림창 위치 조정용)</summary>
+        public static bool AnyDialogueShowing { get; private set; }
+        private void LateUpdate()
+        {
+            if (DialogueActive) AnyDialogueShowing = true;
+        }
+        private void OnDisable()
+        {
+            AnyDialogueShowing = false;
         }
 
         public bool AllowsInteractionRaycastPassthrough(MonoBehaviour target)
@@ -89,6 +109,7 @@ namespace DeadLetter.Mail
 
         private void Awake()
         {
+            dialogueAudio = gameObject.AddComponent<DialogueAudio>();
             HideUntilNextCustomer();
         }
 
@@ -117,6 +138,7 @@ namespace DeadLetter.Mail
             waypointIndex = 0;
             openedEntrance = false;
             dialogue = string.Empty;
+            openingPending = false;
             dialogueScenario = CustomerDialogueCatalog.TryGet(taskState != null ? taskState.CurrentDay : 1, id, out CustomerDialogueScenario scenario)
                 ? scenario
                 : null;
@@ -153,6 +175,7 @@ namespace DeadLetter.Mail
         public void HideUntilNextCustomer()
         {
             EndDialogueLock();
+            openingPending = false;
             state = CustomerState.Inactive;
             dialogue = string.Empty;
             ResetDialogueRuntime();
@@ -168,6 +191,8 @@ namespace DeadLetter.Mail
 
             if (DialogueActive)
                 return false;
+            if (openingPending)
+                return true;
 
             return state == CustomerState.WaitingForLetter && !taskState.HasLetter &&
                    (dayCycle == null || dayCycle.CanAcceptCurrentLetter(customerId)) ||
@@ -181,6 +206,14 @@ namespace DeadLetter.Mail
         {
             if (!CanInteract(interactor))
                 return;
+
+            // 대화는 플레이어가 말을 걸어서 시작
+            if (openingPending)
+            {
+                openingPending = false;
+                BeginDialogue(DialoguePhase.Opening, dialogueScenario?.Opening);
+                return;
+            }
 
             if (state == CustomerState.WaitingForLetter)
             {
@@ -268,7 +301,8 @@ namespace DeadLetter.Mail
                 FaceWaitingTarget();
                 if (entranceDoor != null)
                     entranceDoor.CloseDoor();
-                BeginDialogue(DialoguePhase.Opening, dialogueScenario?.Opening);
+                // 도착만 하고 기다림: 플레이어가 다가와 말을 걸면(우클릭) 대화 시작
+                openingPending = true;
                 return;
             }
 
@@ -324,18 +358,17 @@ namespace DeadLetter.Mail
             {
                 CustomerDialogueChoice visibleChoice = pendingChoice;
                 GUI.Label(new Rect(panel.x + 24f * scale, panel.y + 47f * scale, panel.width - 48f * scale, 26f * scale), "선택지를 고르세요.", dialogueStyle);
-                if (GUI.Button(new Rect(panel.x + 24f * scale, panel.y + 80f * scale, panel.width - 48f * scale, 43f * scale),
-                        $"[1] {visibleChoice.Options[0]}", choiceStyle))
-                    SelectChoice(0);
-                else if (GUI.Button(new Rect(panel.x + 24f * scale, panel.y + 130f * scale, panel.width - 48f * scale, 43f * scale),
-                        $"[2] {visibleChoice.Options[1]}", choiceStyle))
-                    SelectChoice(1);
+                // 마우스 커서 없이 숫자 키로 고름
+                GUI.Box(new Rect(panel.x + 24f * scale, panel.y + 80f * scale, panel.width - 48f * scale, 43f * scale),
+                    $"[1] {visibleChoice.Options[0]}", choiceStyle);
+                GUI.Box(new Rect(panel.x + 24f * scale, panel.y + 130f * scale, panel.width - 48f * scale, 43f * scale),
+                    $"[2] {visibleChoice.Options[1]}", choiceStyle);
             }
             else
             {
                 GUI.Label(new Rect(panel.x + 24f * scale, panel.y + 47f * scale, panel.width - 48f * scale, 54f * scale), dialogue, dialogueStyle);
                 GUI.Label(new Rect(panel.x + panel.width - 180f * scale, panel.y + panel.height - 27f * scale, 156f * scale, 20f * scale),
-                    "[Space/Enter] 계속", choiceStyle);
+                    "[Space / 클릭] 계속", choiceStyle);
             }
         }
 
@@ -373,6 +406,8 @@ namespace DeadLetter.Mail
         private void BeginDialogue(DialoguePhase phase, CustomerDialogueSection section)
         {
             bool dialogueWasAlreadyActive = DialogueActive;
+            if (!dialogueWasAlreadyActive && dialogueAudio != null)
+                dialogueAudio.PlayStart();
             dialoguePhase = phase;
             pendingDialogueLines.Clear();
             waitingForChoice = false;
@@ -425,8 +460,9 @@ namespace DeadLetter.Mail
                 return;
             }
 
+            Mouse mouse = Mouse.current;
             if (keyboard.spaceKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
-                keyboard.numpadEnterKey.wasPressedThisFrame)
+                keyboard.numpadEnterKey.wasPressedThisFrame || mouse != null && mouse.leftButton.wasPressedThisFrame)
                 ShowNextDialogueEntry();
         }
 
@@ -474,6 +510,7 @@ namespace DeadLetter.Mail
             if (!pendingSectionEventAtStart && !string.IsNullOrWhiteSpace(pendingSectionEventId))
                 RaiseDialogueEvent(pendingSectionEventId);
             dialoguePhase = DialoguePhase.None;
+            AnyDialogueShowing = false;
             dialogue = string.Empty;
             waitingForChoice = false;
             pendingChoice = null;
@@ -483,7 +520,13 @@ namespace DeadLetter.Mail
             EndDialogueLock();
 
             if (finishedPhase == DialoguePhase.Opening)
+            {
                 dayCycle?.NotifyDayTwoIdentityCheckRequested(customerId);
+                // 대화가 끝나면 바로 편지를 받음 (신원 확인이 먼저 필요한 날은 확인 후 손님을 눌러 받음)
+                GameObject player = playerController != null ? playerController.gameObject : null;
+                if (state == CustomerState.WaitingForLetter && CanInteract(player))
+                    Interact(player);
+            }
 
             if (finishedPhase == DialoguePhase.Completion)
                 BeginDeparture();
@@ -496,20 +539,22 @@ namespace DeadLetter.Mail
             openedEntrance = false;
         }
 
+        // 대화 중: 화면은 둘러볼 수 있고(커서 없음) 걷기와 다른 상호작용만 막는다
         private void BeginDialogueLock(bool preservePreviousInputState)
         {
             playerController ??= FindAnyObjectByType<FirstPersonController>();
-            if (!preservePreviousInputState)
-                playerInputBeforeDialogue = playerController == null || playerController.InputEnabled;
             if (playerController != null)
-                playerController.SetInputEnabled(false);
+                playerController.SetMovementLocked(true);
+            FirstPersonInteractor.InteractionBlocked = true;
         }
 
         private void EndDialogueLock()
         {
-            if (playerController != null && playerInputBeforeDialogue &&
-                !dialogueInputSuspended && !dialogueEventGateActive)
-                playerController.SetInputEnabled(true);
+            if (dialogueInputSuspended || dialogueEventGateActive)
+                return;
+            if (playerController != null)
+                playerController.SetMovementLocked(false);
+            FirstPersonInteractor.InteractionBlocked = false;
         }
 
         private void ResetDialogueRuntime()
@@ -518,6 +563,7 @@ namespace DeadLetter.Mail
             pendingChoice = null;
             pendingCommonLines = null;
             dialoguePhase = DialoguePhase.None;
+            AnyDialogueShowing = false;
             waitingForChoice = false;
             dialogueInputSuspended = false;
             dialogueEventGateActive = false;
@@ -550,11 +596,10 @@ namespace DeadLetter.Mail
         public void SetDialogueInputSuspended(bool suspended)
         {
             dialogueInputSuspended = suspended;
-            if (!suspended && DialogueActive && playerController != null)
-            {
-                playerInputBeforeDialogue |= playerController.InputEnabled;
-                playerController.SetInputEnabled(false);
-            }
+            if (!suspended && DialogueActive)
+                BeginDialogueLock(true);
+            else if (!suspended)
+                EndDialogueLock();
         }
 
         public void SetDialogueEventGate(bool active)
@@ -563,11 +608,10 @@ namespace DeadLetter.Mail
             if (active)
                 return;
 
-            if (DialogueActive && playerController != null)
-            {
-                playerInputBeforeDialogue |= playerController.InputEnabled;
-                playerController.SetInputEnabled(false);
-            }
+            if (DialogueActive)
+                BeginDialogueLock(true);
+            else
+                EndDialogueLock();
 
             if (!dialogueEntryPendingAfterGate || !DialogueActive)
                 return;
@@ -592,6 +636,7 @@ namespace DeadLetter.Mail
         {
             if (dialogueScenario == null)
                 return false;
+            openingPending = false;
             BeginDialogue(DialoguePhase.Opening, dialogueScenario.Opening);
             return true;
         }

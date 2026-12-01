@@ -296,10 +296,18 @@ namespace DeadLetter.Characters
         public Quaternion BodyTurn { get; private set; } = Quaternion.identity;
         private Quaternion restLocalRotation;
         private bool restRotationCached;
+        private Vector3 turnPivotLocal;   // 몸을 돌릴 때 기준점(골반) — 모델 원점이 몸 중심이 아니어도 제자리에서 돌게
 
         private void UpdateBodyTurn(float dt)
         {
-            if (!restRotationCached) { restLocalRotation = transform.localRotation; restRotationCached = true; }
+            if (!restRotationCached)
+            {
+                restLocalRotation = transform.localRotation;
+                restRotationCached = true;
+                Transform hips = bones[(int)B.Hips];
+                turnPivotLocal = hips != null ? transform.InverseTransformPoint(hips.position) : Vector3.zero;
+                turnPivotLocal -= localUp.normalized * Vector3.Dot(turnPivotLocal, localUp.normalized); // 높이는 상관없음
+            }
             Vector3 up = transform.parent != null ? transform.parent.TransformDirection(Vector3.up) : Vector3.up;
             Vector3 baseFwd = (transform.parent != null ? transform.parent.rotation : Quaternion.identity) * restLocalRotation * localForward;
             float target = 0f;
@@ -319,7 +327,11 @@ namespace DeadLetter.Characters
                 }
             }
             bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, target, bodyTurnSpeed * dt);
-            transform.localRotation = restLocalRotation * Quaternion.AngleAxis(bodyYaw, localUp);
+            Quaternion turned = restLocalRotation * Quaternion.AngleAxis(bodyYaw, localUp);
+            transform.localRotation = turned;
+            // 모델 원점이 아니라 골반을 축으로 돈다: 골반 위치가 그대로 있도록 몸 전체를 옮김
+            Vector3 sp = Vector3.Scale(transform.localScale, turnPivotLocal);
+            transform.localPosition += restLocalRotation * sp - turned * sp;
             Quaternion parentRot = transform.parent != null ? transform.parent.rotation : Quaternion.identity;
             BodyTurn = Quaternion.AngleAxis(bodyYaw, parentRot * restLocalRotation * localUp);
         }
@@ -539,7 +551,8 @@ namespace DeadLetter.Characters
             float s = Mathf.Sin(phase);
             float c = Mathf.Cos(phase);
 
-            float breath = Mathf.Sin(t * 1.7f) * breathAngle;
+            // 숨쉬기: 서 있을 때 더 깊게 (대화 중 화면이 멈춘 것처럼 보이지 않게)
+            float breath = Mathf.Sin(t * 1.5f) * breathAngle * Mathf.Lerp(1.9f, 1f, w);
             if (style == MotionStyle.Waddle)
             {
                 PoseWaddle(R, U, F, t, w, s, c, breath);

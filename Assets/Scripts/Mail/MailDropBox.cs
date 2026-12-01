@@ -63,7 +63,8 @@ namespace DeadLetter.Mail
                 wordWrap = true,
                 normal = { textColor = new Color(0.96f, 0.92f, 0.84f, 1f) }
             };
-            Rect panel = new Rect(Screen.width * 0.5f - 340f, Screen.height - 155f, 680f, 80f);
+            float y = TestCustomerNPC.AnyDialogueShowing ? Screen.height * 0.13f : Screen.height - 155f; // 대사창과 겹치지 않게
+            Rect panel = new Rect(Screen.width * 0.5f - 340f, y, 680f, 80f);
             Color previous = GUI.color;
             GUI.color = new Color(0.025f, 0.02f, 0.03f, 0.94f);
             GUI.DrawTexture(panel, Texture2D.whiteTexture);
