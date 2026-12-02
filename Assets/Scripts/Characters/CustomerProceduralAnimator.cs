@@ -112,7 +112,8 @@ namespace DeadLetter.Characters
         private bool useAnimatorController;
         private bool initialized;
         private Vector3 baseLocalPosition;
-        private float footGroundHeight;   // 바인드 포즈에서 '발목 뼈 높이 - 발바닥 높이' (월드 단위)
+        private float footSurfaceOffset;   // 현재 포즈의 발 뼈와 실제 렌더링된 발바닥 사이 높이
+        private Renderer[] modelRenderers;
         private System.Func<Vector3, float> groundHeightAt; // 해당 위치의 실제 바닥 높이
         private float currentFloorY;
         private bool floorInitialized;
@@ -381,9 +382,8 @@ namespace DeadLetter.Characters
 
             BuildCharacterFrame();
             baseLocalPosition = transform.localPosition;
-            // CustomerVisualSet이 발바닥(메시 최저점)을 NPC 위치 높이에 맞춰 둔 상태에서 호출된다.
-            footGroundHeight = LowestFootY() - (motionSource != null ? motionSource.position.y : transform.position.y);
-            if (float.IsInfinity(footGroundHeight)) footGroundHeight = 0f;
+            modelRenderers = GetComponentsInChildren<Renderer>(true);
+            footSurfaceOffset = float.NaN;
             lastSourcePosition = motionSource != null ? motionSource.position : transform.position;
             initialized = true;
         }
@@ -596,10 +596,30 @@ namespace DeadLetter.Characters
 
         private void GroundFeet(Vector3 U, float floorY)
         {
-            float groundY = floorY + footGroundHeight;
             float lowest = LowestFootY();
             if (!float.IsInfinity(lowest))
-                transform.position += U * (groundY - lowest);
+            {
+                // FBX마다 발 뼈 원점과 실제 발바닥의 간격이 다르다. 첫 포즈의
+                // 렌더링 경계로 한 번 측정한 뒤, 이후에는 발 뼈를 따라 바닥을 유지한다.
+                if (float.IsNaN(footSurfaceOffset))
+                {
+                    float surfaceY = LowestRenderedY();
+                    footSurfaceOffset = float.IsInfinity(surfaceY) ? 0f : lowest - surfaceY;
+                }
+                transform.position += U * (floorY + footSurfaceOffset - lowest);
+            }
+        }
+
+        private float LowestRenderedY()
+        {
+            float y = float.PositiveInfinity;
+            if (modelRenderers == null) return y;
+            foreach (Renderer r in modelRenderers)
+            {
+                if (r != null && r.enabled && r.gameObject.activeInHierarchy)
+                    y = Mathf.Min(y, r.bounds.min.y);
+            }
+            return y;
         }
 
         /// <summary>

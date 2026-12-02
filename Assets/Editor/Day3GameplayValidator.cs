@@ -20,6 +20,20 @@ namespace DeadLetter.Editor
             EditorUtility.DisplayDialog("DEAD LETTER", "DAY 3 2단계 자동 검증을 통과했습니다.", "확인");
         }
 
+        public static void ValidateBatch()
+        {
+            try
+            {
+                ValidateAll();
+                Debug.Log("DAY3_GAMEPLAY_STAGE2_VALIDATION_SUCCESS");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                EditorApplication.Exit(1);
+            }
+        }
+
         [MenuItem("Tools/DEAD LETTER/DAY 3/Preview Mascot Balloon (Play Mode)")]
         public static void PreviewMascotBalloon()
         {

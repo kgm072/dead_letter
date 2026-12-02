@@ -56,6 +56,7 @@ namespace DeadLetter.Editor
                 else if (command == "play-close") ClosePlayModePreview();
                 else if (command == "play-verify-monitor-ray") VerifyMonitorRayDirections();
                 else if (command == "play-verify-day2") VerifyDayTwoPlayMode();
+                else if (command == "play-verify-day3") VerifyDayThreePlayMode();
                 else if (command == "play-right-click-monitor") QueueMonitorRightClick();
                 else if (command == "stop-play") EditorApplication.isPlaying = false;
                 else if (command == "regression-day2")
@@ -151,7 +152,7 @@ namespace DeadLetter.Editor
             if (scene.path != ScenePath)
                 scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             ValidateSceneAndPrefab(scene);
-            const string message = "PASS DAY 1 and DAY 2 identity state, five customers per day, reset isolation, monitor prefab, and scene references.";
+            const string message = "PASS DAY 1-3 identity state, five customers per day, reset isolation, monitor prefab, and scene references.";
             File.WriteAllText("Temp/DeadLetterIdentityResult.txt", message);
             Debug.Log(message);
         }
@@ -317,6 +318,76 @@ namespace DeadLetter.Editor
                     $"DAY 2 package acceptance failed after approval: {definition.RequestId}");
             }
             WriteResult("PASS Play Mode DAY 2: all five monitor records, labels, lookup, approval, reinteraction lock, and package acceptance.");
+        }
+
+        private static void VerifyDayThreePlayMode()
+        {
+            Require(Application.isPlaying, "Play Mode is required.");
+            DayCycleManager manager = UnityEngine.Object.FindAnyObjectByType<DayCycleManager>();
+            DayOneIdentityMonitor monitor = UnityEngine.Object.FindAnyObjectByType<DayOneIdentityMonitor>();
+            DayOneIdentityPanel panel = UnityEngine.Object.FindAnyObjectByType<DayOneIdentityPanel>(FindObjectsInactive.Include);
+            TestCustomerNPC customer = UnityEngine.Object.FindAnyObjectByType<TestCustomerNPC>(FindObjectsInactive.Include);
+            FirstPersonController player = UnityEngine.Object.FindAnyObjectByType<FirstPersonController>();
+            Require(manager != null && monitor != null && panel != null && customer != null && player != null,
+                "DAY 3 Play Mode identity references are incomplete.");
+            Require(manager.DebugStartDay(3), "DAY 3 Play Mode start failed.");
+            foreach (Day2RequestDefinition definition in Day3RequestCatalog.CreateDefinitions())
+            {
+                Require(manager.DebugSelectPackageRequest(definition.RequestId, 3),
+                    $"DAY 3 Play Mode selection failed: {definition.RequestId}");
+                customer.gameObject.SetActive(false);
+                Require(!manager.CurrentIdentityVerified && !manager.CanAcceptCurrentLetter(definition.CustomerId),
+                    $"DAY 3 previous approval leaked: {definition.RequestId}");
+                Require(customer.DebugReplayOpeningDialogue(),
+                    $"DAY 3 opening dialogue was unavailable: {definition.RequestId}");
+                Require(!monitor.CanInteract(player.gameObject),
+                    $"DAY 3 monitor opened during dialogue: {definition.RequestId}");
+                for (int step = 0; step < 32 && customer.DialogueActive; step++)
+                    Require(customer.WaitingForDialogueChoice
+                            ? customer.DebugSelectDialogueChoice(0)
+                            : customer.DebugAdvanceDialogue(),
+                        $"DAY 3 dialogue did not advance: {definition.RequestId}");
+                Require(!customer.DialogueActive && manager.CurrentIdentityRequired,
+                    $"DAY 3 dialogue did not activate identity check: {definition.RequestId}");
+                Require(monitor.CanInteract(player.gameObject),
+                    $"DAY 3 monitor did not activate: {definition.RequestId}");
+                monitor.Interact(player.gameObject);
+                Require(panel.IsOpen, $"DAY 3 panel did not open: {definition.RequestId}");
+                TextMeshProUGUI[] labels = panel.GetComponentsInChildren<TextMeshProUGUI>(true);
+                string day = labels.First(label => label.name == "Day").text;
+                string customerName = labels.First(label => label.name == "Customer").text;
+                string work = labels.First(label => label.name == "Work").text;
+                string item = labels.First(label => label.name == "Item").text;
+                string expectedName = definition.CustomerId == "drunk_driver" ? "음주운전자" :
+                    CustomerDialogueCatalog.TryGet(3, definition.CustomerId, out CustomerDialogueScenario scenario)
+                        ? scenario.SpeakerName : definition.CustomerDisplayName;
+                Require(day == "DAY 03" && customerName.Contains(expectedName) &&
+                        work.Contains(definition.RequestType == MailRequestType.Dispatch ? "발송" : "수령") &&
+                        item.Contains("편지 처리: 필요") &&
+                        definition.RequestedItems.All(type => item.Contains(
+                            (definition.CustomerId == "troublemaker" || definition.CustomerId == "model_student") &&
+                            type == Day2ItemType.Bandage
+                                ? "반창고" : Day2Labels.GetItemLabel(type))),
+                    $"DAY 3 displayed work data is wrong: {definition.RequestId}");
+                Button lookup = panel.GetComponentsInChildren<Button>(true).First(button => button.name == "Lookup");
+                Button confirm = panel.GetComponentsInChildren<Button>(true).First(button => button.name == "Confirm");
+                Require(!confirm.interactable, $"DAY 3 approved before lookup: {definition.RequestId}");
+                lookup.onClick.Invoke();
+                Require(confirm.interactable && manager.CurrentIdentityMatches,
+                    $"DAY 3 lookup did not enable approval: {definition.RequestId}");
+                confirm.onClick.Invoke();
+                Require(manager.CurrentDayThreeIdentityVerified && !monitor.CanInteract(player.gameObject) &&
+                        manager.CanAcceptCurrentLetter(definition.CustomerId),
+                    $"DAY 3 approval did not unlock work: {definition.RequestId}");
+                panel.Close();
+                Require(player.InputEnabled && player.CursorLocked && !Cursor.visible,
+                    $"DAY 3 monitor close did not restore player controls: {definition.RequestId}");
+                Require(manager.DebugAcceptCurrentRequest() && manager.CurrentDayThreeRequest.RequestAccepted,
+                    $"DAY 3 package acceptance failed after approval: {definition.RequestId}");
+                Require(!manager.CurrentDayThreeRequest.Completed,
+                    $"DAY 3 identity approval completed work prematurely: {definition.RequestId}");
+            }
+            WriteResult("PASS Play Mode DAY 3: five monitor records, labels, lookup, approval, reinteraction lock, and package acceptance.");
         }
 
         private static void VerifyMonitorRayDirections()
@@ -558,6 +629,34 @@ namespace DeadLetter.Editor
                 Require(manager.DebugSelectDayTwoRequest(expected[0].RequestId) &&
                         !manager.CurrentDayTwoIdentityVerified && !manager.CurrentIdentityLookedUp,
                     "Previous DAY 2 identity state leaked into the next request.");
+                Require(manager.DebugStartDay(3), "DAY 3 identity start failed.");
+                Day2RequestDefinition[] dayThree = Day3RequestCatalog.CreateDefinitions().ToArray();
+                int troubleIndex = Array.FindIndex(manager.DayThreeOrder.ToArray(), request =>
+                    request.Definition.RequestId == Day3RequestCatalog.TroublemakerRequestId);
+                int studentIndexDayThree = Array.FindIndex(manager.DayThreeOrder.ToArray(), request =>
+                    request.Definition.RequestId == Day3RequestCatalog.ModelStudentRequestId);
+                Require(troubleIndex >= 0 && troubleIndex < studentIndexDayThree,
+                    "DAY 3 drowned/student order changed.");
+                foreach (Day2RequestDefinition definition in dayThree)
+                {
+                    Require(manager.DebugSelectPackageRequest(definition.RequestId, 3),
+                        $"DAY 3 customer selection failed: {definition.RequestId}");
+                    Require(!manager.CanAcceptCurrentLetter(definition.CustomerId),
+                        $"DAY 3 letter was available before approval: {definition.RequestId}");
+                    manager.NotifyPackageIdentityCheckRequested(definition.CustomerId);
+                    Require(manager.CurrentIdentityRequired && !manager.ConfirmCurrentIdentity(),
+                        $"DAY 3 approved before lookup: {definition.RequestId}");
+                    Require(manager.LookUpCurrentIdentity(out string result) && result == "정보 일치" &&
+                            manager.CurrentIdentityMatches, $"DAY 3 lookup failed: {definition.RequestId}");
+                    Require(manager.ConfirmCurrentIdentity() && manager.CurrentDayThreeIdentityVerified &&
+                            !manager.CurrentIdentityRequired && manager.CanAcceptCurrentLetter(definition.CustomerId),
+                        $"DAY 3 approval failed: {definition.RequestId}");
+                    Require(manager.DebugAcceptCurrentRequest() && manager.CurrentDayThreeRequest.RequestAccepted,
+                        $"DAY 3 package acceptance failed: {definition.RequestId}");
+                }
+                Require(manager.DebugSelectPackageRequest(dayThree[0].RequestId, 3) &&
+                        !manager.CurrentDayThreeIdentityVerified && !manager.CurrentIdentityLookedUp,
+                    "Previous DAY 3 identity state leaked into the next request.");
                 Require(manager.DebugStartDay(1), "DAY 1 reset failed.");
                 Require(manager.DebugSelectDayOneCustomer("mascot"), "DAY 1 reset customer selection failed.");
                 manager.NotifyDayOneIdentityCheckRequested("mascot");

@@ -67,6 +67,9 @@ namespace DeadLetter.Mail
         private FirstPersonController playerController;
         private bool openingPending;   // 도착했지만 아직 플레이어가 말을 걸지 않음
         private DialogueAudio dialogueAudio;
+        private CharacterController playerCapsule;
+        private CapsuleCollider customerCapsule;
+        private bool playerInputBeforeDialogue;
 
         public bool DialogueActive => dialoguePhase != DialoguePhase.None;
         public bool WaitingForDialogueChoice => waitingForChoice;
@@ -110,6 +113,7 @@ namespace DeadLetter.Mail
         private void Awake()
         {
             dialogueAudio = gameObject.AddComponent<DialogueAudio>();
+            customerCapsule = GetComponent<CapsuleCollider>();
             HideUntilNextCustomer();
         }
 
@@ -287,7 +291,9 @@ namespace DeadLetter.Mail
             if (direction.sqrMagnitude > 0.001f)
                 FaceDirection(direction, false);
 
-            transform.position = Vector3.MoveTowards(transform.position, targetPosition, moveSpeed * Time.deltaTime);
+            Vector3 nextPosition = Vector3.MoveTowards(transform.position, targetPosition, moveSpeed * Time.deltaTime);
+            if (!WouldMoveIntoPlayer(nextPosition))
+                transform.position = nextPosition;
             if (Vector3.Distance(transform.position, targetPosition) > 0.04f)
                 return;
 
@@ -315,6 +321,30 @@ namespace DeadLetter.Mail
             DayCycleManager manager = dayCycle;
             HideUntilNextCustomer();
             manager?.NotifyCustomerDeparted();
+        }
+
+        private bool WouldMoveIntoPlayer(Vector3 nextPosition)
+        {
+            playerController ??= FindAnyObjectByType<FirstPersonController>();
+            if (playerController == null || !playerController.gameObject.activeInHierarchy)
+                return false;
+
+            playerCapsule ??= playerController.GetComponent<CharacterController>();
+            if (playerCapsule == null || !playerCapsule.enabled)
+                return false;
+
+            float customerRadius = customerCapsule != null ? customerCapsule.radius : 0.4f;
+            float clearance = customerRadius + playerCapsule.radius + 0.12f;
+            Vector3 playerPosition = playerController.transform.position;
+            if (Mathf.Abs(nextPosition.y - playerPosition.y) > 1.8f)
+                return false;
+
+            Vector2 current = new Vector2(transform.position.x - playerPosition.x,
+                transform.position.z - playerPosition.z);
+            Vector2 next = new Vector2(nextPosition.x - playerPosition.x,
+                nextPosition.z - playerPosition.z);
+            return next.sqrMagnitude < clearance * clearance &&
+                   next.sqrMagnitude < current.sqrMagnitude;
         }
 
         private void FaceWaitingTarget()
@@ -521,7 +551,7 @@ namespace DeadLetter.Mail
 
             if (finishedPhase == DialoguePhase.Opening)
             {
-                dayCycle?.NotifyDayTwoIdentityCheckRequested(customerId);
+                dayCycle?.NotifyPackageIdentityCheckRequested(customerId);
                 // 대화가 끝나면 바로 편지를 받음 (신원 확인이 먼저 필요한 날은 확인 후 손님을 눌러 받음)
                 GameObject player = playerController != null ? playerController.gameObject : null;
                 if (state == CustomerState.WaitingForLetter && CanInteract(player))

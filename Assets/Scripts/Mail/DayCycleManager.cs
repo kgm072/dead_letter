@@ -34,6 +34,7 @@ namespace DeadLetter.Mail
         private readonly Dictionary<string, string> claimedBoxOwners = new();
         private readonly HashSet<string> verifiedDayOneCustomers = new();
         private readonly HashSet<string> verifiedDayTwoRequests = new();
+        private readonly HashSet<string> verifiedDayThreeRequests = new();
         private int nextCustomerIndex;
         private bool transitionInProgress;
         private bool customerActive;
@@ -73,16 +74,22 @@ namespace DeadLetter.Mail
         public bool CurrentDayOneIdentityLookedUp => CanUseDayOneIdentityMonitor &&
             string.Equals(identityLookedUpCustomerId, currentCustomerId, System.StringComparison.Ordinal);
         public bool CurrentDayOneIdentityMatches => CurrentDayOneIdentityLookedUp && identityInformationMatches;
-        public bool CanUseCurrentIdentityMonitor => CanUseDayOneIdentityMonitor || CanUseDayTwoIdentityMonitor;
+        public bool CanUseCurrentIdentityMonitor => CanUseDayOneIdentityMonitor ||
+            CanUseDayTwoIdentityMonitor || CanUseDayThreeIdentityMonitor;
         public bool CanUseDayTwoIdentityMonitor => IsDayTwoActive && customerActive && currentPackageRequest != null &&
             string.Equals(identityCheckCustomerId, currentCustomerId, System.StringComparison.Ordinal);
-        public bool CurrentIdentityVerified => CurrentDayOneIdentityVerified || CurrentDayTwoIdentityVerified;
+        public bool CanUseDayThreeIdentityMonitor => IsDayThreeActive && customerActive && currentPackageRequest != null &&
+            string.Equals(identityCheckCustomerId, currentCustomerId, System.StringComparison.Ordinal);
+        public bool CurrentIdentityVerified => CurrentDayOneIdentityVerified || CurrentDayTwoIdentityVerified ||
+            CurrentDayThreeIdentityVerified;
         public bool CurrentIdentityRequired => CanUseCurrentIdentityMonitor && !CurrentIdentityVerified;
         public bool CurrentIdentityLookedUp => CanUseCurrentIdentityMonitor &&
             string.Equals(identityLookedUpCustomerId, currentCustomerId, System.StringComparison.Ordinal);
         public bool CurrentIdentityMatches => CurrentIdentityLookedUp && identityInformationMatches;
         public bool CurrentDayTwoIdentityVerified => CanUseDayTwoIdentityMonitor &&
             verifiedDayTwoRequests.Contains(currentPackageRequest.Definition.RequestId);
+        public bool CurrentDayThreeIdentityVerified => CanUseDayThreeIdentityMonitor &&
+            verifiedDayThreeRequests.Contains(currentPackageRequest.Definition.RequestId);
 
         public event System.Action DayTwoStateChanged;
         public event System.Action DayThreeStateChanged;
@@ -103,28 +110,31 @@ namespace DeadLetter.Mail
 
         public bool CanAcceptCurrentLetter(string customerId)
         {
-            if (IsDayTwoActive)
-                return CurrentDayTwoIdentityVerified &&
+            if (IsPackageDayActive)
+                return CurrentIdentityVerified &&
                        string.Equals(currentCustomerId, customerId, System.StringComparison.Ordinal);
             return CanAcceptDayOneLetter(customerId);
         }
 
         public bool LookUpCurrentIdentity(out string message)
         {
-            if (IsDayTwoActive)
+            if (IsPackageDayActive)
             {
                 identityLookedUpCustomerId = string.Empty;
                 identityInformationMatches = false;
-                if (!CanUseDayTwoIdentityMonitor)
+                if (!CanUseCurrentIdentityMonitor)
                 {
                     message = "조회할 민원인이 없습니다.";
                     return false;
                 }
 
                 Day2RequestDefinition actual = currentPackageRequest.Definition;
-                Day2RequestDefinition registered = Day2RequestCatalog.CreateDefinitions().FirstOrDefault(candidate =>
+                IReadOnlyList<Day2RequestDefinition> definitions = IsDayThreeActive
+                    ? Day3RequestCatalog.CreateDefinitions()
+                    : Day2RequestCatalog.CreateDefinitions();
+                Day2RequestDefinition registered = definitions.FirstOrDefault(candidate =>
                     string.Equals(candidate.RequestId, actual.RequestId, System.StringComparison.Ordinal));
-                if (registered == null || actual.Day != 2 ||
+                if (registered == null || actual.Day != taskState.CurrentDay ||
                     !string.Equals(actual.CustomerId, currentCustomerId, System.StringComparison.Ordinal) ||
                     !string.Equals(actual.CustomerDisplayName, currentCustomerDisplayName, System.StringComparison.Ordinal) ||
                     !string.Equals(registered.CustomerId, actual.CustomerId, System.StringComparison.Ordinal) ||
@@ -150,13 +160,16 @@ namespace DeadLetter.Mail
 
         public bool ConfirmCurrentIdentity()
         {
-            if (IsDayTwoActive)
+            if (IsPackageDayActive)
             {
                 if (!CurrentIdentityMatches || currentPackageRequest == null)
                     return false;
-                if (CurrentDayTwoIdentityVerified)
+                if (CurrentIdentityVerified)
                     return true;
-                verifiedDayTwoRequests.Add(currentPackageRequest.Definition.RequestId);
+                if (IsDayThreeActive)
+                    verifiedDayThreeRequests.Add(currentPackageRequest.Definition.RequestId);
+                else
+                    verifiedDayTwoRequests.Add(currentPackageRequest.Definition.RequestId);
                 NotifyPackageStateChanged();
                 return Succeed("접수 승인 완료");
             }
@@ -165,7 +178,14 @@ namespace DeadLetter.Mail
 
         public void NotifyDayTwoIdentityCheckRequested(string customerId)
         {
-            if (!IsDayTwoActive || !customerActive || currentPackageRequest == null ||
+            if (!IsDayTwoActive)
+                return;
+            NotifyPackageIdentityCheckRequested(customerId);
+        }
+
+        public void NotifyPackageIdentityCheckRequested(string customerId)
+        {
+            if (!IsPackageDayActive || !customerActive || currentPackageRequest == null ||
                 !string.Equals(currentCustomerId, customerId, System.StringComparison.Ordinal))
                 return;
             identityCheckCustomerId = customerId;
@@ -709,6 +729,7 @@ namespace DeadLetter.Mail
             claimedBoxOwners.Clear();
             verifiedDayOneCustomers.Clear();
             verifiedDayTwoRequests.Clear();
+            verifiedDayThreeRequests.Clear();
             identityCheckCustomerId = string.Empty;
             identityLookedUpCustomerId = string.Empty;
             identityInformationMatches = false;
@@ -987,6 +1008,8 @@ namespace DeadLetter.Mail
             selected.Reset();
             if (day == 2)
                 verifiedDayTwoRequests.Remove(selected.Definition.RequestId);
+            else
+                verifiedDayThreeRequests.Remove(selected.Definition.RequestId);
             ReleaseClaimsForRequest(selected.Definition.RequestId);
             currentPackageRequest = selected;
             int orderIndex = IndexOfRequest(order, selected);

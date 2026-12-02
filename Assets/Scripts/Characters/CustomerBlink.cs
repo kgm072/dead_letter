@@ -82,7 +82,8 @@ namespace DeadLetter.Characters
         {
             closed = value;
             Texture tex = value ? closedTexture : openTexture;
-            if (tex == null) return;
+            if (tex == null || renderers == null) return;
+            block ??= new MaterialPropertyBlock();
             foreach (Renderer r in renderers)
             {
                 if (r == null) continue;

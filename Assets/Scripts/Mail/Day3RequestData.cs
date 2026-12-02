@@ -41,7 +41,7 @@ namespace DeadLetter.Mail
                     LetterAppearanceType.ElectricRootScorch, LetterStamp.Electricity | LetterStamp.Shock,
                     day: 3),
                 new Day2RequestDefinition(
-                    TroublemakerRequestId, "troublemaker", "불량이", MailRequestType.Dispatch,
+                    TroublemakerRequestId, "troublemaker", "익사자", MailRequestType.Dispatch,
                     new[] { Day2ItemType.Soap, Day2ItemType.Bandage },
                     LetterAppearanceType.WetBloodAndFishHooks, LetterStamp.Water,
                     ModelStudentRequestId, StudentCareTransferLinkId,

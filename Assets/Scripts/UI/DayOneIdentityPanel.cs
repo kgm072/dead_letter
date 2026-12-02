@@ -1,5 +1,6 @@
 using DeadLetter.Mail;
 using DeadLetter.Player;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -78,13 +79,13 @@ namespace DeadLetter.UI
                 : "조회 대상 없음";
             bool verified = dayCycle != null && dayCycle.CurrentIdentityVerified;
             bool matched = dayCycle != null && dayCycle.CurrentIdentityMatches;
-            Day2RequestDefinition package = dayCycle != null && dayCycle.IsDayTwoActive
-                ? dayCycle.CurrentDayTwoRequest?.Definition : null;
+            Day2RequestDefinition package = dayCycle?.CurrentPackageRequest?.Definition;
             if (package != null)
             {
                 if (package.CustomerId == "drunk_driver")
                     displayName = "음주운전자";
-                else if (CustomerDialogueCatalog.TryGet(2, package.CustomerId, out CustomerDialogueScenario scenario))
+                else if (CustomerDialogueCatalog.TryGet(package.Day, package.CustomerId,
+                             out CustomerDialogueScenario scenario))
                     displayName = scenario.SpeakerName;
             }
 
@@ -92,13 +93,13 @@ namespace DeadLetter.UI
             workText ??= FindLabel("Work");
             itemText ??= FindLabel("Item");
             if (dayText != null)
-                dayText.text = $"DAY {(dayCycle != null && dayCycle.IsDayTwoActive ? 2 : 1):00}";
+                dayText.text = $"DAY {(package?.Day ?? 1):00}";
             if (workText != null)
                 workText.text = package == null ? "업무 유형: 편지 발송" :
                     $"업무 유형: 택배 {(package.RequestType == MailRequestType.Dispatch ? "발송" : "수령")}";
             if (itemText != null)
                 itemText.text = package == null ? "접수 물품: 편지 1통" :
-                    $"{(package.RequestType == MailRequestType.Dispatch ? "발송" : "수령")} 물품: {Day2Labels.GetItemList(package.RequestedItems)}  |  편지 처리: 필요";
+                    $"{(package.RequestType == MailRequestType.Dispatch ? "발송" : "수령")} 물품: {GetPackageItemLabel(package)}  |  편지 처리: 필요";
 
             if (customerNameText != null)
                 customerNameText.text = $"현재 민원인: {displayName}";
@@ -134,6 +135,15 @@ namespace DeadLetter.UI
         {
             if (dayCycle != null && dayCycle.ConfirmCurrentIdentity())
                 Refresh();
+        }
+
+        private static string GetPackageItemLabel(Day2RequestDefinition package)
+        {
+            string items = string.Join(" · ", package.RequestedItems.Select(item =>
+                package.Day == 3 && item == Day2ItemType.Bandage
+                    ? "반창고" : Day2Labels.GetItemLabel(item)));
+            return package.Day == 3 && package.CustomerId == "troublemaker"
+                ? items + " · 사과 편지" : items;
         }
 
         private TextMeshProUGUI FindLabel(string labelName)

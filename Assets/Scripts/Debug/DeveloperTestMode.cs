@@ -300,6 +300,8 @@ namespace DeadLetter.DebugTools
             Day2RequestDefinition definition = state.Definition;
             if (taskState.CurrentDay == 2)
                 value.AppendLine($"DAY 2 신원: ID {EmptyAsDash(dayCycle.CurrentCustomerId)} / 조회 {Flag(dayCycle.CurrentIdentityLookedUp)} / 일치 {Flag(dayCycle.CurrentIdentityMatches)} / 승인 {Flag(dayCycle.CurrentDayTwoIdentityVerified)}");
+            else
+                value.AppendLine($"DAY 3 신원: ID {EmptyAsDash(dayCycle.CurrentCustomerId)} / 조회 {Flag(dayCycle.CurrentIdentityLookedUp)} / 일치 {Flag(dayCycle.CurrentIdentityMatches)} / 승인 {Flag(dayCycle.CurrentDayThreeIdentityVerified)}");
             bool dayThree = taskState.CurrentDay == 3;
             var order = dayThree ? dayCycle.DayThreeOrder : dayCycle.DayTwoOrder;
             string modelRequestId = dayThree ? Day3RequestCatalog.ModelStudentRequestId : Day2RequestCatalog.ModelStudentRequestId;
@@ -309,10 +311,10 @@ namespace DeadLetter.DebugTools
             bool precedenceValid = dayThree
                 ? troubleIndex >= 0 && troubleIndex < modelIndex
                 : modelIndex >= 0 && modelIndex < troubleIndex;
-            value.AppendLine($"선후 조건: {(precedenceValid ? "정상" : "오류")}  모범생 {modelIndex + 1} / 불량이 {troubleIndex + 1}");
+            value.AppendLine($"선후 조건: {(precedenceValid ? "정상" : "오류")}  모범생 {modelIndex + 1} / {(dayThree ? "익사자" : "불량이")} {troubleIndex + 1}");
             value.AppendLine($"민원: {definition.RequestId}  유형: {(definition.RequestType == MailRequestType.Dispatch ? "발송" : "수령")}");
-            value.AppendLine($"물품: {(definition.ItemRequirementsConfirmed ? string.Join(", ", definition.RequestedItems.Select(GetItemLabel)) : "기획 미확정")}");
-            value.AppendLine($"확보 물품: {(state.SecuredItemInstanceIds.Count == 0 ? "-" : string.Join(", ", state.SecuredItemInstanceIds.Select(pair => $"{GetItemLabel(pair.Key)}={pair.Value}")))}");
+            value.AppendLine($"물품: {(definition.ItemRequirementsConfirmed ? string.Join(", ", definition.RequestedItems.Select(item => dayThree && item == Day2ItemType.Bandage ? "반창고" : GetItemLabel(item))) : "기획 미확정")}");
+            value.AppendLine($"확보 물품: {(state.SecuredItemInstanceIds.Count == 0 ? "-" : string.Join(", ", state.SecuredItemInstanceIds.Select(pair => $"{(dayThree && pair.Key == Day2ItemType.Bandage ? "반창고" : GetItemLabel(pair.Key))}={pair.Value}")))}");
             value.AppendLine($"박스 ID: {EmptyAsDash(state.BoxId)}");
             value.AppendLine($"일일 상태: {state.DailyStatus}  진행: {state.ProgressStage}  다음 대기: {Flag(dayCycle.WaitingForNextCustomer)}");
             value.AppendLine($"{Flag(state.RequestAccepted)} 접수   {Flag(state.ItemsSecured)} 물품   {Flag(state.EmptyBoxSecured)} 빈 박스   {Flag(state.Packed)} 포장");
