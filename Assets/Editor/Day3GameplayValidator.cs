@@ -121,11 +121,12 @@ namespace DeadLetter.Editor
             }
 
 
-            RequirePosition(items, "day3_model_student_soap", new Vector3(11.8f, 1.15f, -2.75f));
-            RequirePosition(items, "day3_model_student_bandage", new Vector3(12.35f, 1.15f, -2.75f));
-            RequirePosition(items, "day3_bad_construction_soju", new Vector3(12.5f, 1.2f, -2.75f));
-            RequirePosition(items, "day3_bad_construction_dried_snack", new Vector3(13.4f, 1.1f, -2.75f));
-            RequirePosition(items, "day3_mascot_unknown_cargo", new Vector3(14.25f, 1.12f, -2.75f));
+            // The final map's two corridor extensions moved the storage shelf east.
+            RequirePosition(items, "day3_model_student_soap", new Vector3(24.71f, 0.9937962f, -2.75f));
+            RequirePosition(items, "day3_model_student_bandage", new Vector3(25.26f, 1.0137966f, -2.75f));
+            RequirePosition(items, "day3_bad_construction_soju", new Vector3(25.41f, 1.1587964f, -2.75f));
+            RequirePosition(items, "day3_bad_construction_dried_snack", new Vector3(26.31f, 0.9937963f, -2.75f));
+            RequirePosition(items, "day3_mascot_unknown_cargo", new Vector3(27.16f, 1.083797f, -2.75f));
 
             TestCustomerNPC customer = UnityEngine.Object.FindAnyObjectByType<TestCustomerNPC>(FindObjectsInactive.Include);
             Require(customer != null && customer.GetComponent<Day3MascotBalloonSequence>() != null,

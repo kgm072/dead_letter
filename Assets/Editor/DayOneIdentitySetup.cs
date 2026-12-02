@@ -690,9 +690,14 @@ namespace DeadLetter.Editor
             Require(monitorCollider is { enabled: true }, "Monitor interaction collider is missing.");
             GameObject deskObject = FindSceneObject(scene, "Collider - 창구-책상");
             Collider deskCollider = deskObject != null ? deskObject.GetComponent<Collider>() : null;
-            Require(deskCollider != null && Mathf.Abs(monitor.transform.position.x - deskCollider.bounds.center.x) < 0.01f,
-                "Identity interaction is not aligned to the production counter desk.");
-            Require(monitorCollider.size.y <= 0.7f && monitorCollider.size.z <= 0.2f,
+            Transform screen = monitor.transform.Find("CRT Screen");
+            Require(deskCollider != null && screen != null &&
+                    deskCollider.bounds.Contains(new Vector3(monitorCollider.bounds.center.x,
+                        deskCollider.bounds.center.y, monitorCollider.bounds.center.z)) &&
+                    Vector3.Distance(monitorCollider.bounds.center, screen.position) < 0.08f,
+                "Identity interaction is not aligned to the CRT screen on the counter desk.");
+            Require(monitorCollider.bounds.size.x <= 0.6f &&
+                    monitorCollider.bounds.size.y <= 0.4f && monitorCollider.bounds.size.z <= 0.15f,
                 "Identity interaction collider is larger than the CRT screen.");
             Require(canvas != null && canvas.GetComponent<DayOneIdentityPanel>() != null,
                 "Identity monitor canvas instance is missing.");

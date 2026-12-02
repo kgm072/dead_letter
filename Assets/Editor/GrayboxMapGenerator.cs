@@ -10,7 +10,6 @@ using UnityEngine.SceneManagement;
 
 namespace DeadLetter.Editor
 {
-    [InitializeOnLoad]
     public static class GrayboxMapGenerator
     {
         private const string RootName = "DEAD LETTER - Graybox";
@@ -52,30 +51,6 @@ namespace DeadLetter.Editor
         // Changing this marker forces existing graybox scenes to receive the current gameplay cycle.
         private const string LayoutMarkerName = "Reference Layout Marker - Compact Textured Rooms v14";
         private const string VoiceRecorderAssetPath = "Assets/Models/Props/VoiceRecorder.fbx";
-
-        static GrayboxMapGenerator()
-        {
-            EditorApplication.delayCall += EnsureReferenceLayoutExists;
-        }
-
-        private static void EnsureReferenceLayoutExists()
-        {
-            if (EditorApplication.isPlayingOrWillChangePlaymode)
-                return;
-
-            Scene scene = SceneManager.GetActiveScene();
-            if (!scene.IsValid() || scene.path != "Assets/Scenes/SampleScene.unity")
-                return;
-
-            GameObject root = GameObject.Find(RootName);
-            Transform player = root != null ? root.transform.Find("Player Controller") : null;
-            // 복도를 늘린 씬(사용자 맵)은 플레이어 시작 위치가 바뀌어 있다. 이때 맵 전체를 다시 만들면
-            // 텍스쳐 방·문·수정 내용이 모두 사라지므로, 위치 차이만으로는 다시 만들지 않는다.
-            bool customizedLayout = GameObject.Find("Corridor Extension Applied (User Map v2)") != null;
-            bool playerNeedsRelocation = player == null || !customizedLayout && Vector3.Distance(player.position, new Vector3(0f, 0.05f, PlayerStartZ)) > 0.05f || Mathf.Abs(Mathf.DeltaAngle(player.eulerAngles.y, 180f)) > 1f;
-            if (root == null || playerNeedsRelocation || root.transform.Find(LayoutMarkerName) == null || root.transform.Find("Letter Task Runtime") == null || root.transform.Find("Day Cycle Runtime") == null || root.transform.Find("Letter Tutorial HUD") == null || root.transform.Find("Test Mascot Customer") == null || root.transform.Find("Workshop Mail Drop Box") == null || root.transform.Find("Counter Voice Recorder") == null || root.transform.Find("Interactable Fuse Box") == null || root.transform.Find("Storage Hall Door Pivot") == null || root.transform.Find("Pantry Hall Door Pivot") == null || root.transform.Find("Workshop Hall Door Pivot") == null || root.transform.Find("Counter Hall Door Pivot") == null || root.transform.Find("Hidden Room Door Pivot") == null)
-                Generate();
-        }
 
         [MenuItem("Tools/DEAD LETTER/Generate Graybox Map")]
         public static void Generate()
