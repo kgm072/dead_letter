@@ -22,7 +22,6 @@ namespace DeadLetter.EditorTools
     {
         // 패치할 때마다 올린다. 프로젝트에 저장된 번호보다 크면 자동 설정을 한 번 실행한다.
         private const int SetupVersion = 55;
-        private const string AutoSetupKey = "DeadLetterAutoSetup.EnableAutomaticChanges";
         private const string VersionFile = "Assets/Editor/DeadLetterAutoSetup.version.txt";
         private const string ShaderName = "DeadLetter/FlatDark";
         private static readonly string[] RendererDataPaths =
@@ -34,7 +33,6 @@ namespace DeadLetter.EditorTools
 
         static DeadLetterAutoSetup()
         {
-            if (!EditorPrefs.GetBool(AutoSetupKey, false)) return;
             EditorApplication.delayCall += RunIfNeeded;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             EditorApplication.playModeStateChanged += OnPlayModeChanged;

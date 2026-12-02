@@ -38,6 +38,7 @@ namespace DeadLetter.UI
                 checklist = gameObject.AddComponent<TaskChecklistHUD>();
             checklist.Init(taskPanel, taskState, dayCycle);
             ApplyTheme();
+            MergeDayIntoTaskPanel();
             RefreshTaskHUD();
             RefreshWorldHUD(true);
         }
@@ -111,9 +112,31 @@ namespace DeadLetter.UI
             }
 
             if (taskPanel != null)
-                taskPanel.SetActive(!focusedUiOpen);
+                taskPanel.SetActive(false);   // UI 시안 05: 업무는 오른쪽 위 메모지(TaskChecklistHUD)로 표시
             if (crosshair != null)
                 crosshair.enabled = !focusedUiOpen;
+        }
+
+        private bool dayMerged;
+
+        /// <summary>
+        /// QA: 일차 정보(왼쪽 위)와 업무 패널(오른쪽 위)이 나뉘어 있음 → 일차를 업무 패널 첫 줄로 합치고 왼쪽 위 칸은 숨김
+        /// </summary>
+        private void MergeDayIntoTaskPanel()
+        {
+            if (dayText == null || taskPanel == null || progressText == null) return;
+            if (dayText.transform.IsChildOf(taskPanel.transform)) return;
+            Transform box = dayText.transform.parent;
+            if (box != null && box.GetComponent<Canvas>() == null && !taskPanel.transform.IsChildOf(box) &&
+                box.GetComponentsInChildren<TextMeshProUGUI>(true).Length <= 2)
+                box.gameObject.SetActive(false);
+            else
+                dayText.gameObject.SetActive(false);
+            dayMerged = true;
+            // 글이 길어져도 한 줄에 들어가게
+            progressText.fontSizeMax = progressText.fontSize;
+            progressText.fontSizeMin = Mathf.Max(10f, progressText.fontSize * 0.6f);
+            progressText.enableAutoSizing = true;
         }
 
         private void RefreshTaskHUD()
@@ -130,7 +153,8 @@ namespace DeadLetter.UI
             if (dayText != null)
                 dayText.text = $"DAY {taskState.CurrentDay:00}";
             if (progressText != null)
-                progressText.text = $"업무 {taskState.CompletedRequests:00} / {taskState.RequiredRequestsPerDay:00}";
+                progressText.text = (dayMerged ? $"DAY {taskState.CurrentDay:00}   ·   " : "") +
+                                    $"업무 {taskState.CompletedRequests:00} / {taskState.RequiredRequestsPerDay:00}";
             if (currentWorkText != null)
                 currentWorkText.text = $"현재 업무: {(tutorial != null ? tutorial.GetCurrentWorkLabel() : "편지 처리")}";
             if (nextActionText != null)

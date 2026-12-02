@@ -96,6 +96,44 @@ namespace DeadLetter.Mail
         {
             if (ShouldBeCarried())
                 FollowCustomerHands();
+            else
+                SetPresentLook(false);
+        }
+
+        // ── QA: 민원인이 내미는 물품이 손 안에 묻혀 찾기 어려움 → 크게, 손 앞쪽으로, 은은하게 빛나게 ──
+        private Vector3 baseScale;
+        private bool baseScaleCached;
+        private bool presentLook;
+        private Light glint;
+
+        private void SetPresentLook(bool on)
+        {
+            if (!baseScaleCached) { baseScale = transform.localScale; baseScaleCached = true; }
+            if (on != presentLook)
+            {
+                presentLook = on;
+                transform.localScale = on ? baseScale * 1.4f : baseScale;
+            }
+            bool shine = on && IsVisible() && CanAcquire();
+            if (shine && glint == null)
+            {
+                var g = new GameObject("Present Glint");
+                g.transform.SetParent(transform, false);
+                glint = g.AddComponent<Light>();
+                glint.type = LightType.Point;
+                glint.color = new Color(1f, 0.86f, 0.62f);
+                glint.range = 0.75f;
+                glint.shadows = LightShadows.None;
+            }
+            if (glint != null)
+            {
+                glint.enabled = shine;
+                if (shine)
+                {
+                    glint.transform.position = transform.position + Vector3.up * 0.12f;
+                    glint.intensity = 1.1f + 0.6f * Mathf.Sin(Time.time * 3.2f);
+                }
+            }
         }
 
         private void OnDisable()
@@ -244,6 +282,7 @@ namespace DeadLetter.Mail
 
         private void RestoreCounterPose()
         {
+            SetPresentLook(false);
             if (!counterPoseCached || transform.parent != counterParent)
                 return;
 
@@ -273,7 +312,9 @@ namespace DeadLetter.Mail
                         Day2ItemType.Bandage => 0.035f,
                         _ => 0f
                     };
-                    Vector3 hold = (big ? anim.HoldPoint : anim.LeftItemPoint) + anim.BodyRight * side;
+                    SetPresentLook(true);
+                    // 손 앞쪽·조금 위로 꺼내 들어 잘 보이게
+                    Vector3 hold = (big ? anim.HoldPoint : anim.LeftItemPoint) + anim.BodyRight * side + anim.BodyForward * 0.06f;
                     hold.y += 0.5f * Mathf.Abs(transform.lossyScale.y); // 물품 모델 바닥이 손바닥 위에 오게
                     transform.SetPositionAndRotation(hold, Quaternion.LookRotation(anim.BodyForward, Vector3.up));
                     return;
@@ -293,8 +334,9 @@ namespace DeadLetter.Mail
                 _ => new Vector3(0f, 1.02f, -0.24f)
             };
 
+            SetPresentLook(true);
             transform.SetPositionAndRotation(
-                customer.transform.TransformPoint(carryOffset),
+                customer.transform.TransformPoint(carryOffset + new Vector3(0f, 0.04f, -0.06f)),
                 customer.transform.rotation);
         }
     }

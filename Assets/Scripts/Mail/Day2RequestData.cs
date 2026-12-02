@@ -314,7 +314,7 @@ namespace DeadLetter.Mail
                     new[] { Day2ItemType.Cigarettes, Day2ItemType.Lighter },
                     LetterAppearanceType.LightlyScorched, LetterStamp.Fire | LetterStamp.Shock),
                 new Day2RequestDefinition(
-                    DrunkDriverRequestId, "drunk_driver", "음주운전", MailRequestType.Receive,
+                    DrunkDriverRequestId, "drunk_driver", CustomerNames.DrunkDriver, MailRequestType.Receive,
                     new[] { Day2ItemType.HangoverRemedy },
                     LetterAppearanceType.DesignatedDriverCard, LetterStamp.Shock | LetterStamp.Alcohol),
                 new Day2RequestDefinition(
@@ -323,11 +323,11 @@ namespace DeadLetter.Mail
                     LetterAppearanceType.MilkAndShoeMarks, LetterStamp.Medicine,
                     TroublemakerRequestId, StudentUniformTransferLinkId),
                 new Day2RequestDefinition(
-                    BadConstructionRequestId, "bad_construction", "부실공사", MailRequestType.Receive,
+                    BadConstructionRequestId, "bad_construction", CustomerNames.BadConstruction, MailRequestType.Receive,
                     new[] { Day2ItemType.SafetyHelmet, Day2ItemType.InsulatedGloves },
                     LetterAppearanceType.CementDust, LetterStamp.Electricity | LetterStamp.Shock),
                 new Day2RequestDefinition(
-                    TroublemakerRequestId, "troublemaker", "불량이", MailRequestType.Receive,
+                    TroublemakerRequestId, "troublemaker", CustomerNames.Drowned, MailRequestType.Receive,
                     new[] { Day2ItemType.BulliedUniform },
                     LetterAppearanceType.WaterSoaked, LetterStamp.Water,
                     ModelStudentRequestId, StudentUniformTransferLinkId,

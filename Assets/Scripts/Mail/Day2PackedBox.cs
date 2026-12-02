@@ -40,6 +40,9 @@ namespace DeadLetter.Mail
             LetterStamp.Shock, LetterStamp.Medicine, LetterStamp.Alcohol
         };
         private bool panelOpen;
+        /// <summary>도장 고르기 창이 열려 있는지 (ESC 메뉴가 같이 열리지 않게)</summary>
+        public static bool AnyPanelOpen { get; private set; }
+        private void LateUpdate() => AnyPanelOpen = panelOpen;
         private Transform viewer;
         private GUIStyle panelTitle, panelLine;
 
@@ -90,8 +93,8 @@ namespace DeadLetter.Mail
             const string title = "박스 도장 — 숫자 키로 찍기\n다시 누르면 지우기 · 분류 전표의 필수 도장만";
             float titleH = panelTitle.CalcHeight(new GUIContent(title), w - pad * 2f) + 6f * scale;   // 글씨가 잘리지 않게 실제 높이로
             float h = pad * 2f + titleH + lineH * PanelStamps.Length + lineH;
-            // 화면 왼쪽 가운데: 오른쪽 위 업무 목록·아래 대사창·가운데 조준점과 겹치지 않게
-            Rect r = new(28f * scale, (Screen.height - h) * 0.5f, w, h);
+            // 화면 왼쪽: 위쪽은 분류 전표 자리, 그 아래에 (대사창·조준점과 겹치지 않게)
+            Rect r = new(28f * scale, Mathf.Min(Screen.height * 0.43f, Screen.height - h - 250f * scale), w, h);
             Color prev = GUI.color;
             GUI.color = new Color(0.03f, 0.025f, 0.03f, 0.92f);
             GUI.DrawTexture(r, Texture2D.whiteTexture);
@@ -133,6 +136,8 @@ namespace DeadLetter.Mail
         {
             if (dayCycle != null)
                 dayCycle.PackageStateChanged -= Refresh;
+            panelOpen = false;
+            AnyPanelOpen = false;
         }
 
         public bool CanInteract(GameObject interactor)

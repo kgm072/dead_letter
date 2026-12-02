@@ -25,7 +25,7 @@ namespace DeadLetter.Mail
                     LetterAppearanceType.NearlyBurnedBlack, LetterStamp.Fire | LetterStamp.Shock,
                     day: 3),
                 new Day2RequestDefinition(
-                    DrunkDriverRequestId, "drunk_driver", "음주운전자", MailRequestType.Dispatch,
+                    DrunkDriverRequestId, "drunk_driver", CustomerNames.DrunkDriver, MailRequestType.Dispatch,
                     new[] { Day2ItemType.DriverLicense },
                     LetterAppearanceType.DesignatedDriverCardAndBlood, LetterStamp.Shock | LetterStamp.Alcohol,
                     day: 3),
@@ -36,12 +36,12 @@ namespace DeadLetter.Mail
                     TroublemakerRequestId, StudentCareTransferLinkId,
                     day: 3, requiresRelatedRequestCompletionForItems: true),
                 new Day2RequestDefinition(
-                    BadConstructionRequestId, "bad_construction", "부실공사", MailRequestType.Receive,
+                    BadConstructionRequestId, "bad_construction", CustomerNames.BadConstruction, MailRequestType.Receive,
                     new[] { Day2ItemType.Soju, Day2ItemType.DriedSnack },
                     LetterAppearanceType.ElectricRootScorch, LetterStamp.Electricity | LetterStamp.Shock,
                     day: 3),
                 new Day2RequestDefinition(
-                    TroublemakerRequestId, "troublemaker", "익사자", MailRequestType.Dispatch,
+                    TroublemakerRequestId, "troublemaker", CustomerNames.Drowned, MailRequestType.Dispatch,
                     new[] { Day2ItemType.Soap, Day2ItemType.Bandage },
                     LetterAppearanceType.WetBloodAndFishHooks, LetterStamp.Water,
                     ModelStudentRequestId, StudentCareTransferLinkId,

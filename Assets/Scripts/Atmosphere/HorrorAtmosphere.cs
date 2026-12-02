@@ -309,11 +309,28 @@ namespace DeadLetter.Atmosphere
         public static float FogWeight;
         public static float FogNear = 1f, FogFar = 4.5f;
 
+        public const string BrightnessPreference = "dead_letter.brightness";
+        private static float userBrightness = -1f;
+        /// <summary>설정의 '밝기' (0~1, 기본 0.5) → 화면 밝기 배율 (0.55 ~ 1.6)</summary>
+        public static float UserBrightness
+        {
+            get
+            {
+                if (userBrightness < 0f) SetUserBrightness01(PlayerPrefs.GetFloat(BrightnessPreference, 0.5f));
+                return userBrightness;
+            }
+        }
+        public static void SetUserBrightness01(float v)
+        {
+            v = Mathf.Clamp01(v);
+            userBrightness = v < 0.5f ? Mathf.Lerp(0.55f, 1f, v / 0.5f) : Mathf.Lerp(1f, 1.6f, (v - 0.5f) / 0.5f);
+        }
+
         private void PushGlobals(float dynamicBrightness, float pulse)
         {
             float fw = Mathf.Clamp01(FogWeight);
             Shader.SetGlobalFloat(EnabledId, 1f);
-            Shader.SetGlobalFloat(BrightnessId, brightness * dynamicBrightness);
+            Shader.SetGlobalFloat(BrightnessId, brightness * dynamicBrightness * UserBrightness);
             Shader.SetGlobalFloat(MinBrightnessId, Mathf.Lerp(minBrightness, 0f, fw));
             Shader.SetGlobalFloat(NearId, Mathf.Lerp(nearDistance, FogNear, fw));
             Shader.SetGlobalFloat(FarId, Mathf.Lerp(farDistance, FogFar, fw));

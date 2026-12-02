@@ -67,9 +67,6 @@ namespace DeadLetter.Mail
         private FirstPersonController playerController;
         private bool openingPending;   // 도착했지만 아직 플레이어가 말을 걸지 않음
         private DialogueAudio dialogueAudio;
-        private CharacterController playerCapsule;
-        private CapsuleCollider customerCapsule;
-        private bool playerInputBeforeDialogue;
 
         public bool DialogueActive => dialoguePhase != DialoguePhase.None;
         public bool WaitingForDialogueChoice => waitingForChoice;
@@ -94,6 +91,16 @@ namespace DeadLetter.Mail
         public Vector3 AimPoint => transform.position + Vector3.up * 1.25f;
         public float AimRadius => 0.4f;
 
+        /// <summary>
+        /// 시스템 안내 메시지의 화면 y 위치: 대사창이 차지하는 아래쪽 영역(선택지 포함 최대 크기) 바로 위.
+        /// 대사창이 떠 있든 아니든 항상 같은 자리라서 대사에 가려지지 않는다.
+        /// </summary>
+        public static float MessageY(float messageHeight)
+        {
+            float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 1080f), 0.75f, 1.15f);
+            return Screen.height - (196f + 42f) * scale - messageHeight - 14f * scale;
+        }
+
         /// <summary>지금 화면에 대사창이 떠 있는 손님이 있는지 (알림창 위치 조정용)</summary>
         public static bool AnyDialogueShowing { get; private set; }
         private void LateUpdate()
@@ -113,7 +120,6 @@ namespace DeadLetter.Mail
         private void Awake()
         {
             dialogueAudio = gameObject.AddComponent<DialogueAudio>();
-            customerCapsule = GetComponent<CapsuleCollider>();
             HideUntilNextCustomer();
         }
 
@@ -291,9 +297,7 @@ namespace DeadLetter.Mail
             if (direction.sqrMagnitude > 0.001f)
                 FaceDirection(direction, false);
 
-            Vector3 nextPosition = Vector3.MoveTowards(transform.position, targetPosition, moveSpeed * Time.deltaTime);
-            if (!WouldMoveIntoPlayer(nextPosition))
-                transform.position = nextPosition;
+            transform.position = Vector3.MoveTowards(transform.position, targetPosition, moveSpeed * Time.deltaTime);
             if (Vector3.Distance(transform.position, targetPosition) > 0.04f)
                 return;
 
@@ -321,30 +325,6 @@ namespace DeadLetter.Mail
             DayCycleManager manager = dayCycle;
             HideUntilNextCustomer();
             manager?.NotifyCustomerDeparted();
-        }
-
-        private bool WouldMoveIntoPlayer(Vector3 nextPosition)
-        {
-            playerController ??= FindAnyObjectByType<FirstPersonController>();
-            if (playerController == null || !playerController.gameObject.activeInHierarchy)
-                return false;
-
-            playerCapsule ??= playerController.GetComponent<CharacterController>();
-            if (playerCapsule == null || !playerCapsule.enabled)
-                return false;
-
-            float customerRadius = customerCapsule != null ? customerCapsule.radius : 0.4f;
-            float clearance = customerRadius + playerCapsule.radius + 0.12f;
-            Vector3 playerPosition = playerController.transform.position;
-            if (Mathf.Abs(nextPosition.y - playerPosition.y) > 1.8f)
-                return false;
-
-            Vector2 current = new Vector2(transform.position.x - playerPosition.x,
-                transform.position.z - playerPosition.z);
-            Vector2 next = new Vector2(nextPosition.x - playerPosition.x,
-                nextPosition.z - playerPosition.z);
-            return next.sqrMagnitude < clearance * clearance &&
-                   next.sqrMagnitude < current.sqrMagnitude;
         }
 
         private void FaceWaitingTarget()
@@ -375,30 +355,44 @@ namespace DeadLetter.Mail
             if (!DialogueActive || (string.IsNullOrEmpty(dialogue) && !waitingForChoice))
                 return;
 
-            EnsureDialogueStyles();
-            float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 1080f), 0.75f, 1.15f);
-            float width = 720f * scale;
-            float height = (waitingForChoice ? 196f : 132f) * scale;
-            Rect panel = new Rect((Screen.width - width) * 0.5f, Screen.height - height - 42f * scale, width, height);
-            DrawRect(panel, new Color(0.025f, 0.02f, 0.03f, 0.93f));
-            DrawRect(new Rect(panel.x, panel.y, 6f * scale, panel.height), new Color(0.92f, 0.28f, 0.08f, 1f));
+            // UI 시안 05 — 종이 대사창 + 빨간 테두리 이름표
+            DeadLetter.UI.PaperUI.Begin();
+            float S = DeadLetter.UI.PaperUI.S;
+            bool choice = waitingForChoice && pendingChoice != null;
+            float h = choice ? 270f : 210f;
+            Rect panel = DeadLetter.UI.PaperUI.BC(60f, 1260f, h);
+            Color ink = DeadLetter.UI.PaperUI.Ink;
+            Color red = DeadLetter.UI.PaperUI.StampRed;
+            DeadLetter.UI.PaperUI.Sheet(panel, "paper", 0f, 10f);
             string speakerName = dialogueScenario?.SpeakerName ?? customerDisplayName;
-            GUI.Label(new Rect(panel.x + 24f * scale, panel.y + 13f * scale, panel.width - 48f * scale, 30f * scale), $"{speakerName} 민원인", speakerStyle);
-            if (waitingForChoice && pendingChoice != null)
+            Vector2 nameSize = DeadLetter.UI.PaperUI.Measure(speakerName, DeadLetter.UI.PaperUI.Serif, 26f);
+            Rect nameTag = new(panel.x + 36f * S, panel.y - 30f * S, nameSize.x + 40f * S, 48f * S);
+            DeadLetter.UI.PaperUI.Fill(nameTag, new Color(0.9f, 0.85f, 0.75f, 1f));
+            DeadLetter.UI.PaperUI.Frame(nameTag, red, 3.5f);
+            DeadLetter.UI.PaperUI.Text(nameTag, speakerName, DeadLetter.UI.PaperUI.Serif, 26f, red, TextAnchor.MiddleCenter);
+            float x = panel.x + 46f * S, w = panel.width - 92f * S;
+            if (choice)
             {
                 CustomerDialogueChoice visibleChoice = pendingChoice;
-                GUI.Label(new Rect(panel.x + 24f * scale, panel.y + 47f * scale, panel.width - 48f * scale, 26f * scale), "선택지를 고르세요.", dialogueStyle);
-                // 마우스 커서 없이 숫자 키로 고름
-                GUI.Box(new Rect(panel.x + 24f * scale, panel.y + 80f * scale, panel.width - 48f * scale, 43f * scale),
-                    $"[1] {visibleChoice.Options[0]}", choiceStyle);
-                GUI.Box(new Rect(panel.x + 24f * scale, panel.y + 130f * scale, panel.width - 48f * scale, 43f * scale),
-                    $"[2] {visibleChoice.Options[1]}", choiceStyle);
+                DeadLetter.UI.PaperUI.Text(new Rect(x, panel.y + 34f * S, w, 40f * S), "어떻게 대답할까?", DeadLetter.UI.PaperUI.SerifR, 24f, DeadLetter.UI.PaperUI.InkSoft);
+                for (int k = 0; k < 2; k++)
+                {
+                    Rect row = new(x, panel.y + (88f + k * 76f) * S, w, 64f * S);
+                    DeadLetter.UI.PaperUI.Frame(row, new Color(ink.r, ink.g, ink.b, 0.55f), 1.5f);
+                    DeadLetter.UI.PaperUI.Text(new Rect(row.x + 18f * S, row.y, 50f * S, row.height), $"{k + 1}", DeadLetter.UI.PaperUI.MonoBold, 26f, red);
+                    DeadLetter.UI.PaperUI.Text(new Rect(row.x + 64f * S, row.y, row.width - 80f * S, row.height), visibleChoice.Options[k], DeadLetter.UI.PaperUI.Serif, 25f, ink, TextAnchor.MiddleLeft, 0f, true);
+                }
+                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 340f * S, panel.yMax - 38f * S, 300f * S, 26f * S), DeadLetter.UI.PaperUI.Spaced("PRESS 1 / 2"), DeadLetter.UI.PaperUI.MonoFont, 16f, DeadLetter.UI.PaperUI.InkSoft, TextAnchor.MiddleRight);
             }
             else
             {
-                GUI.Label(new Rect(panel.x + 24f * scale, panel.y + 47f * scale, panel.width - 48f * scale, 54f * scale), dialogue, dialogueStyle);
-                GUI.Label(new Rect(panel.x + panel.width - 180f * scale, panel.y + panel.height - 27f * scale, 156f * scale, 20f * scale),
-                    "[Space / 클릭] 계속", choiceStyle);
+                DeadLetter.UI.PaperUI.Text(new Rect(x, panel.y + 40f * S, w, h * S - 90f * S), dialogue, DeadLetter.UI.PaperUI.Serif, 30f, ink, TextAnchor.UpperLeft, 0f, true);
+                float blink = Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f ? 1f : 0.35f;
+                string more = DeadLetter.UI.PaperUI.Spaced("CLICK / SPACE");
+                Color moreColor = new(0.28f, 0.25f, 0.21f, blink);
+                float mw = DeadLetter.UI.PaperUI.Measure(more, DeadLetter.UI.PaperUI.MonoFont, 16f).x;
+                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 340f * S, panel.yMax - 44f * S, 300f * S, 26f * S), more, DeadLetter.UI.PaperUI.MonoFont, 16f, moreColor, TextAnchor.MiddleRight);
+                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 40f * S - mw - 30f * S, panel.yMax - 44f * S, 24f * S, 26f * S), "▼", DeadLetter.UI.PaperUI.Serif, 16f, moreColor, TextAnchor.MiddleCenter);
             }
         }
 
@@ -448,6 +442,15 @@ namespace DeadLetter.Mail
 
             if (pendingSectionEventAtStart && !string.IsNullOrWhiteSpace(pendingSectionEventId))
                 RaiseDialogueEvent(pendingSectionEventId);
+
+            // QA: 처리 후 다시 말을 걸면 멍하니 있다가 대답 → 첫 대사를 "..." 로
+            if (section != null && (phase == DialoguePhase.Completion || phase == DialoguePhase.CompletionPreview))
+            {
+                string first = null;
+                foreach (string line in section.BeforeChoice) { first = line; break; }
+                if (first == null || first.Trim() != "...")
+                    EnqueueLine("...");
+            }
 
             if (section != null)
             {
@@ -551,7 +554,7 @@ namespace DeadLetter.Mail
 
             if (finishedPhase == DialoguePhase.Opening)
             {
-                dayCycle?.NotifyPackageIdentityCheckRequested(customerId);
+                dayCycle?.NotifyPackageIdentityCheckRequested(customerId);   // 2·3일차 신원 확인 시작
                 // 대화가 끝나면 바로 편지를 받음 (신원 확인이 먼저 필요한 날은 확인 후 손님을 눌러 받음)
                 GameObject player = playerController != null ? playerController.gameObject : null;
                 if (state == CustomerState.WaitingForLetter && CanInteract(player))
@@ -574,7 +577,11 @@ namespace DeadLetter.Mail
         {
             playerController ??= FindAnyObjectByType<FirstPersonController>();
             if (playerController != null)
+            {
                 playerController.SetMovementLocked(true);
+                // 대화 중: 화면이 아무 데나 고정되지 않게 → 민원인 얼굴 쪽으로 부드럽게 돌리고, 그 주변만 둘러볼 수 있게
+                playerController.SetLookFocus(transform.position + Vector3.up * 1.45f);
+            }
             FirstPersonInteractor.InteractionBlocked = true;
         }
 
@@ -583,7 +590,10 @@ namespace DeadLetter.Mail
             if (dialogueInputSuspended || dialogueEventGateActive)
                 return;
             if (playerController != null)
+            {
                 playerController.SetMovementLocked(false);
+                playerController.ClearLookFocus();
+            }
             FirstPersonInteractor.InteractionBlocked = false;
         }
 

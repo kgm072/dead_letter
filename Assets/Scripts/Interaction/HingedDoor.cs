@@ -43,9 +43,12 @@ namespace DeadLetter.Interaction
             // 손님이 들어오는 바깥 문은 플레이어가 열 수 없다
             if (name.StartsWith("Counter Exterior Door")) playerCanOpen = false;
 
-            // 창구(손님이 드나드는 곳) 문은 자동으로 닫지 않는다
+            // 손님이 드나드는 바깥 문만 자동으로 닫지 않는다 (손님 스크립트가 열고 닫음).
+            // 창구로 들어가는 복도 문(Counter Hall Door)은 다른 문처럼 자동으로 닫힘 → 작업실 쪽에서 민원인이 일자로 보이지 않게
             for (Transform t = transform; t != null; t = t.parent)
-                if (t.name.Contains("Counter") || t.name.Contains("창구")) { autoClose = false; break; }
+                if (t.name.StartsWith("Counter Exterior Door")) { autoClose = false; break; }
+
+            CoverFrameGap();
 
             Bounds b = new Bounds(hinge.position, Vector3.zero);
             bool any = false;
@@ -55,6 +58,47 @@ namespace DeadLetter.Interaction
             }
             Vector3 c = any ? b.center : hinge.position;
             centerInParent = hinge.parent != null ? hinge.parent.InverseTransformPoint(c) : c;
+        }
+
+        /// <summary>
+        /// 닫힌 문과 문틀 사이 세로 틈이 보이지 않게, 문짝을 폭 방향으로 양쪽 3cm씩 넓힌다.
+        /// (문짝 모델들을 하나로 묶어 폭 방향으로만 늘림 — 문틀 안으로 살짝 들어가므로 닫혔을 때 틈이 가려짐)
+        /// </summary>
+        private void CoverFrameGap()
+        {
+            if (hinge == null || hinge.childCount == 0 || hinge.Find("Door Leaf (Gap Cover)") != null) return;
+            var parts = new System.Collections.Generic.List<Transform>();
+            foreach (Transform c in hinge)
+                if (c.GetComponentInChildren<Renderer>(true) != null) parts.Add(c);
+            if (parts.Count == 0) return;
+
+            // 문짝 경계 (힌지 기준 좌표)
+            Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            foreach (Transform part in parts)
+                foreach (Renderer r in part.GetComponentsInChildren<Renderer>(true))
+                {
+                    Bounds b = r.bounds;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Vector3 w = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                        Vector3 l = hinge.InverseTransformPoint(w);
+                        min = Vector3.Min(min, l); max = Vector3.Max(max, l);
+                    }
+                }
+            Vector3 size = max - min;
+            // 폭 방향 = 수평 두 축 중 긴 쪽 (세로는 y)
+            bool alongX = size.x >= size.z;
+            float width = alongX ? size.x : size.z;
+            if (width < 0.4f || width > 3f) return;
+            float k = (width + 0.06f) / width;
+
+            var leaf = new GameObject("Door Leaf (Gap Cover)").transform;
+            leaf.SetParent(hinge, false);
+            leaf.localPosition = (min + max) * 0.5f;
+            leaf.localRotation = Quaternion.identity;
+            leaf.localScale = Vector3.one;
+            foreach (Transform part in parts) part.SetParent(leaf, true);
+            leaf.localScale = alongX ? new Vector3(k, 1f, 1f) : new Vector3(1f, 1f, k);
         }
 
         private Vector3 DoorCenter => hinge.parent != null ? hinge.parent.TransformPoint(centerInParent) : centerInParent;
@@ -72,12 +116,21 @@ namespace DeadLetter.Interaction
             isOpen = false;
         }
 
+        private bool soundState, soundStateReady;
+
         private void Update()
         {
             if (hinge == null)
                 return;
 
             TryAutoClose();
+            // 문 여닫는 소리 (상태가 바뀔 때만, 시작 상태는 소리 없음)
+            if (!soundStateReady) { soundState = isOpen; soundStateReady = true; }
+            else if (soundState != isOpen)
+            {
+                soundState = isOpen;
+                DeadLetter.Atmosphere.GameSfx.PlayAt("Door", DoorCenter + Vector3.up * 1f, 0.9f, isOpen ? Random.Range(0.97f, 1.04f) : Random.Range(0.86f, 0.92f));
+            }
             Quaternion targetRotation = isOpen ? openRotation : closedRotation;
             hinge.localRotation = Quaternion.RotateTowards(
                 hinge.localRotation,

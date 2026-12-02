@@ -34,7 +34,6 @@ namespace DeadLetter.Mail
         private readonly Dictionary<string, string> claimedBoxOwners = new();
         private readonly HashSet<string> verifiedDayOneCustomers = new();
         private readonly HashSet<string> verifiedDayTwoRequests = new();
-        private readonly HashSet<string> verifiedDayThreeRequests = new();
         private int nextCustomerIndex;
         private bool transitionInProgress;
         private bool customerActive;
@@ -74,22 +73,20 @@ namespace DeadLetter.Mail
         public bool CurrentDayOneIdentityLookedUp => CanUseDayOneIdentityMonitor &&
             string.Equals(identityLookedUpCustomerId, currentCustomerId, System.StringComparison.Ordinal);
         public bool CurrentDayOneIdentityMatches => CurrentDayOneIdentityLookedUp && identityInformationMatches;
-        public bool CanUseCurrentIdentityMonitor => CanUseDayOneIdentityMonitor ||
-            CanUseDayTwoIdentityMonitor || CanUseDayThreeIdentityMonitor;
-        public bool CanUseDayTwoIdentityMonitor => IsDayTwoActive && customerActive && currentPackageRequest != null &&
-            string.Equals(identityCheckCustomerId, currentCustomerId, System.StringComparison.Ordinal);
+        public bool CanUseCurrentIdentityMonitor => CanUseDayOneIdentityMonitor || CanUseDayTwoIdentityMonitor || CanUseDayThreeIdentityMonitor;
         public bool CanUseDayThreeIdentityMonitor => IsDayThreeActive && customerActive && currentPackageRequest != null &&
             string.Equals(identityCheckCustomerId, currentCustomerId, System.StringComparison.Ordinal);
-        public bool CurrentIdentityVerified => CurrentDayOneIdentityVerified || CurrentDayTwoIdentityVerified ||
-            CurrentDayThreeIdentityVerified;
+        public bool CurrentDayThreeIdentityVerified => CanUseDayThreeIdentityMonitor &&
+            verifiedDayTwoRequests.Contains(currentPackageRequest.Definition.RequestId);
+        public bool CanUseDayTwoIdentityMonitor => IsDayTwoActive && customerActive && currentPackageRequest != null &&
+            string.Equals(identityCheckCustomerId, currentCustomerId, System.StringComparison.Ordinal);
+        public bool CurrentIdentityVerified => CurrentDayOneIdentityVerified || CurrentDayTwoIdentityVerified || CurrentDayThreeIdentityVerified;
         public bool CurrentIdentityRequired => CanUseCurrentIdentityMonitor && !CurrentIdentityVerified;
         public bool CurrentIdentityLookedUp => CanUseCurrentIdentityMonitor &&
             string.Equals(identityLookedUpCustomerId, currentCustomerId, System.StringComparison.Ordinal);
         public bool CurrentIdentityMatches => CurrentIdentityLookedUp && identityInformationMatches;
         public bool CurrentDayTwoIdentityVerified => CanUseDayTwoIdentityMonitor &&
             verifiedDayTwoRequests.Contains(currentPackageRequest.Definition.RequestId);
-        public bool CurrentDayThreeIdentityVerified => CanUseDayThreeIdentityMonitor &&
-            verifiedDayThreeRequests.Contains(currentPackageRequest.Definition.RequestId);
 
         public event System.Action DayTwoStateChanged;
         public event System.Action DayThreeStateChanged;
@@ -110,8 +107,9 @@ namespace DeadLetter.Mail
 
         public bool CanAcceptCurrentLetter(string customerId)
         {
+            // 2·3일차: 모니터 신원 확인(접수 승인) 후에만 편지·민원을 받음
             if (IsPackageDayActive)
-                return CurrentIdentityVerified &&
+                return (CurrentDayTwoIdentityVerified || CurrentDayThreeIdentityVerified) &&
                        string.Equals(currentCustomerId, customerId, System.StringComparison.Ordinal);
             return CanAcceptDayOneLetter(customerId);
         }
@@ -122,21 +120,19 @@ namespace DeadLetter.Mail
             {
                 identityLookedUpCustomerId = string.Empty;
                 identityInformationMatches = false;
-                if (!CanUseCurrentIdentityMonitor)
+                if (!CanUseDayTwoIdentityMonitor && !CanUseDayThreeIdentityMonitor)
                 {
                     message = "조회할 민원인이 없습니다.";
                     return false;
                 }
 
                 Day2RequestDefinition actual = currentPackageRequest.Definition;
-                IReadOnlyList<Day2RequestDefinition> definitions = IsDayThreeActive
-                    ? Day3RequestCatalog.CreateDefinitions()
-                    : Day2RequestCatalog.CreateDefinitions();
-                Day2RequestDefinition registered = definitions.FirstOrDefault(candidate =>
+                var catalog = IsDayThreeActive ? Day3RequestCatalog.CreateDefinitions() : Day2RequestCatalog.CreateDefinitions();
+                Day2RequestDefinition registered = catalog.FirstOrDefault(candidate =>
                     string.Equals(candidate.RequestId, actual.RequestId, System.StringComparison.Ordinal));
+                // (표시 이름은 대사 화자 이름과 다를 수 있어 비교하지 않음 — 민원인 ID 로 확인)
                 if (registered == null || actual.Day != taskState.CurrentDay ||
                     !string.Equals(actual.CustomerId, currentCustomerId, System.StringComparison.Ordinal) ||
-                    !string.Equals(actual.CustomerDisplayName, currentCustomerDisplayName, System.StringComparison.Ordinal) ||
                     !string.Equals(registered.CustomerId, actual.CustomerId, System.StringComparison.Ordinal) ||
                     registered.RequestType != actual.RequestType ||
                     !registered.RequestedItems.SequenceEqual(actual.RequestedItems) ||
@@ -164,28 +160,28 @@ namespace DeadLetter.Mail
             {
                 if (!CurrentIdentityMatches || currentPackageRequest == null)
                     return false;
-                if (CurrentIdentityVerified)
+                if (CurrentDayTwoIdentityVerified || CurrentDayThreeIdentityVerified)
                     return true;
-                if (IsDayThreeActive)
-                    verifiedDayThreeRequests.Add(currentPackageRequest.Definition.RequestId);
-                else
-                    verifiedDayTwoRequests.Add(currentPackageRequest.Definition.RequestId);
+                verifiedDayTwoRequests.Add(currentPackageRequest.Definition.RequestId);
                 NotifyPackageStateChanged();
                 return Succeed("접수 승인 완료");
             }
             return ConfirmCurrentDayOneIdentity();
         }
 
-        public void NotifyDayTwoIdentityCheckRequested(string customerId)
-        {
-            if (!IsDayTwoActive)
-                return;
-            NotifyPackageIdentityCheckRequested(customerId);
-        }
-
+        /// <summary>2·3일차(택배 업무일) 민원인 신원 확인 요청</summary>
         public void NotifyPackageIdentityCheckRequested(string customerId)
         {
             if (!IsPackageDayActive || !customerActive || currentPackageRequest == null ||
+                !string.Equals(currentCustomerId, customerId, System.StringComparison.Ordinal))
+                return;
+            identityCheckCustomerId = customerId;
+            NotifyPackageStateChanged();
+        }
+
+        public void NotifyDayTwoIdentityCheckRequested(string customerId)
+        {
+            if (!IsDayTwoActive || !customerActive || currentPackageRequest == null ||
                 !string.Equals(currentCustomerId, customerId, System.StringComparison.Ordinal))
                 return;
             identityCheckCustomerId = customerId;
@@ -729,7 +725,6 @@ namespace DeadLetter.Mail
             claimedBoxOwners.Clear();
             verifiedDayOneCustomers.Clear();
             verifiedDayTwoRequests.Clear();
-            verifiedDayThreeRequests.Clear();
             identityCheckCustomerId = string.Empty;
             identityLookedUpCustomerId = string.Empty;
             identityInformationMatches = false;
@@ -750,17 +745,17 @@ namespace DeadLetter.Mail
 
             nextCustomerIndex = 0;
             customerActive = false;
-            BeginNextCustomer();
+            StartCoroutine(BeginNextCustomerWhenPlayerAtCounter());
             NotifyPackageStateChanged();
         }
 
         private void PrepareDayOne()
         {
             dayOneOrder.Add(new CustomerDefinition("mascot", "인형탈", LetterStamp.Fire | LetterStamp.Shock));
-            dayOneOrder.Add(new CustomerDefinition("drunk_driver", "음주운전", LetterStamp.Shock | LetterStamp.Alcohol));
+            dayOneOrder.Add(new CustomerDefinition("drunk_driver", CustomerNames.DrunkDriver, LetterStamp.Shock | LetterStamp.Alcohol));
             dayOneOrder.Add(new CustomerDefinition("model_student", "모범생", LetterStamp.Medicine));
-            dayOneOrder.Add(new CustomerDefinition("bad_construction", "부실공사", LetterStamp.Electricity | LetterStamp.Shock));
-            dayOneOrder.Add(new CustomerDefinition("troublemaker", "익사자", LetterStamp.Water));
+            dayOneOrder.Add(new CustomerDefinition("bad_construction", CustomerNames.BadConstruction, LetterStamp.Electricity | LetterStamp.Shock));
+            dayOneOrder.Add(new CustomerDefinition("troublemaker", CustomerNames.Drowned, LetterStamp.Water));
 
             for (int index = dayOneOrder.Count - 1; index > 0; index--)
             {
@@ -796,7 +791,38 @@ namespace DeadLetter.Mail
         private IEnumerator BeginNextCustomerAfterDelay()
         {
             yield return new WaitForSeconds(nextCustomerDelay);
+            yield return BeginNextCustomerWhenPlayerAtCounter();
+        }
+
+        /// <summary>
+        /// 민원인은 플레이어가 창구에 도착한 뒤에 등장·접근한다
+        /// (다음 일차로 이동하는 도중이나 다른 방에 있을 때 먼저 나타나 대화가 시작되지 않게).
+        /// </summary>
+        private IEnumerator BeginNextCustomerWhenPlayerAtCounter()
+        {
+            while (!PlayerAtCounter())
+                yield return new WaitForSeconds(0.25f);
+            yield return new WaitForSeconds(0.8f);
             BeginNextCustomer();
+        }
+
+        private Transform counterPoint;
+        private bool counterPointSearched;
+
+        private bool PlayerAtCounter()
+        {
+            if (!counterPointSearched)
+            {
+                counterPointSearched = true;
+                foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    if (t.name == "Counter Waiting Point") { counterPoint = t; break; }
+            }
+            Camera cam = Camera.main;
+            if (counterPoint == null || cam == null)
+                return true;   // 찾을 수 없으면 예전처럼 바로
+            Vector3 d = cam.transform.position - counterPoint.position;
+            d.y = 0f;
+            return d.magnitude < 5.5f;
         }
 
         private void BeginNextCustomer()
@@ -1008,8 +1034,6 @@ namespace DeadLetter.Mail
             selected.Reset();
             if (day == 2)
                 verifiedDayTwoRequests.Remove(selected.Definition.RequestId);
-            else
-                verifiedDayThreeRequests.Remove(selected.Definition.RequestId);
             ReleaseClaimsForRequest(selected.Definition.RequestId);
             currentPackageRequest = selected;
             int orderIndex = IndexOfRequest(order, selected);

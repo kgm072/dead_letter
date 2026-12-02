@@ -82,8 +82,23 @@ namespace DeadLetter.Atmosphere
 
         // 얼굴
         private Transform faceQuad;
+        private float facePeekUsed = 0.75f;
         private MeshRenderer faceRenderer;
         private bool faceShowing, faceHiding;
+        private bool faceStingPlayed;
+
+        /// <summary>얼굴이 카메라 화면 안에 보이고 벽에 가려지지 않았는지</summary>
+        private bool FaceOnScreen()
+        {
+            Camera cam = Camera.main;
+            if (cam == null || faceQuad == null) return false;
+            Vector3 c = faceQuad.position;
+            Vector3 v = cam.WorldToViewportPoint(c);
+            if (v.z <= 0.2f || v.z > 30f || v.x < 0.05f || v.x > 0.95f || v.y < 0.05f || v.y > 0.95f) return false;
+            Vector3 from = cam.transform.position;
+            Vector3 dir = c - from;
+            return !Physics.Raycast(from, dir.normalized, dir.magnitude - 0.3f, ~0, QueryTriggerInteraction.Ignore);
+        }
         private int faceFromRoom = -1;
         private float faceWidth, faceHideStart;
         private Vector3 faceBasePos, faceRight;
@@ -283,9 +298,16 @@ namespace DeadLetter.Atmosphere
             }
 
             UpdateFace(p);
+            UpdateStare();
             UpdateFlicker(now, room);
             UpdateEndless(now, p);
+
+            // 지도 방해: 방 바뀔 때 지지직(이동이 끝나면 바로 풀림) / 끝없는 복도
+            MapInterference = Mathf.Max(EndlessHorrorActive ? 1f : 0f, Mathf.Clamp01(SwapGlitchStrength() * 1.5f));
         }
+
+        /// <summary>왼쪽 위 레이더 지도를 가리는 세기 (0 = 정상, 1 = 신호 없음)</summary>
+        public static float MapInterference { get; private set; }
 
         // ---------- 01 방 바꾸기 ----------
 
@@ -391,7 +413,9 @@ namespace DeadLetter.Atmosphere
 
             Vector3 corner = MeasureCorner(r, forward, right, w);    // 내 복도 오른쪽 벽이 끝나는 모퉁이 (실제 벽을 재서)
             // 그림 오른쪽 끝(벽을 잡은 손)이 모퉁이에 오도록. facePeek = 모퉁이 밖으로 보이는 폭
-            float center = -facePeek + faceWidth * 0.5f;
+            // QA: 얼굴이 너무 조금만 보임 → 모퉁이 밖으로 얼굴 폭의 70% 정도가 드러나게 (손 부분은 벽 속에 남김)
+            facePeekUsed = Mathf.Clamp(Mathf.Max(facePeek * 1.8f, faceWidth * 0.7f), 0.1f, faceWidth * 0.85f);
+            float center = -facePeekUsed + faceWidth * 0.5f;
             // 벽 끝보다 살짝 앞(내 복도 쪽)에 세워서 오른쪽(손) 부분은 벽 속에 묻히게 → 벽에서 몸을 내민 모양, 틈 없음
             faceBasePos = corner - forward * 0.12f + right * center;
             faceBasePos.y = faceCenterY;
@@ -403,6 +427,7 @@ namespace DeadLetter.Atmosphere
             faceQuad.gameObject.SetActive(true);
             faceShowing = true;
             faceHiding = false;
+            faceStingPlayed = false;
             faceFromRoom = exitRoom;
             Debug.Log($"[HorrorEvents] 복도 너머 얼굴: {mat.name} ({r.name} 문에서 나옴, 위치 {faceBasePos})");
         }
@@ -446,6 +471,11 @@ namespace DeadLetter.Atmosphere
         private void UpdateFace(Vector3 p)
         {
             if (!faceShowing) return;
+            if (!faceStingPlayed && FaceOnScreen())
+            {
+                faceStingPlayed = true;
+                GameSfx.Play2D("GhostAppear", 0.9f);   // 모퉁이 귀신이 처음 보이는 순간
+            }
             if (!faceHiding)
             {
                 Room r = rooms[faceFromRoom];
@@ -461,7 +491,7 @@ namespace DeadLetter.Atmosphere
                 return;
             }
             float k = Mathf.Clamp01((Time.time - faceHideStart) / faceHideDuration);
-            faceQuad.position = faceBasePos + faceRight * (facePeek + 0.2f) * (k * k);   // 오른쪽 복도 안으로 쑥
+            faceQuad.position = faceBasePos + faceRight * (facePeekUsed + 0.2f) * (k * k);   // 오른쪽 복도 안으로 쑥
             if (k >= 1f) HideFaceNow();
         }
 

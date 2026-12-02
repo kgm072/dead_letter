@@ -6,28 +6,24 @@ using UnityEngine.InputSystem;
 namespace DeadLetter.UI
 {
     /// <summary>
-    /// 오른쪽 위 업무 패널 바로 아래에 붙는 업무 목록.
-    /// 완료한 항목은 초록색, 아직 안 한 항목은 빨간색, 지금 할 항목은 ▶ 표시.
-    /// Tab 키로 접고 펼 수 있다.
+    /// UI 시안 05 — 게임 중 HUD.
+    ///  - 왼쪽 위: DAY / 시각(빨강) / 지금 있는 곳
+    ///  - 오른쪽 위: 압정으로 꽂은 메모지 (TODAY 완료/전체, 지금 업무, 체크리스트: 완료 초록+취소선 / 남은 일 빨강)
+    ///  - 왼쪽 아래: TAB 수칙 / ESC 정지 키 안내, TAB 을 누르면 근무 수칙 카드
     /// </summary>
     public sealed class TaskChecklistHUD : MonoBehaviour
     {
-        private static readonly Color DoneColor = new(0.45f, 0.88f, 0.48f, 1f);
-        private static readonly Color TodoColor = new(1f, 0.36f, 0.3f, 1f);
-        private static readonly Color HeaderColor = new(0.96f, 0.92f, 0.84f, 1f);
+        private static readonly Color DoneColor = new(0.2f, 0.47f, 0.22f, 1f);
+        private static readonly Color TodoColor = new(0.72f, 0.14f, 0.12f, 1f);
 
-        private RectTransform anchorPanel;
         private LetterTaskState taskState;
         private DayCycleManager dayCycle;
-        private bool collapsed;
-        private GUIStyle lineStyle;
-        private GUIStyle headerStyle;
+        private LetterTutorialHUD tutorial;
+        private bool rulesOpen;
         private readonly List<(string text, bool done, bool next)> lines = new();
-        private readonly Vector3[] corners = new Vector3[4];
 
         public void Init(GameObject taskPanel, LetterTaskState state, DayCycleManager manager)
         {
-            anchorPanel = taskPanel != null ? taskPanel.GetComponent<RectTransform>() : null;
             taskState = state;
             dayCycle = manager;
         }
@@ -35,8 +31,13 @@ namespace DeadLetter.UI
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.tabKey.wasPressedThisFrame)
-                collapsed = !collapsed;
+            if (keyboard != null && keyboard.tabKey.wasPressedThisFrame && !Day2ClassificationSlip.AnyOpen)
+                rulesOpen = !rulesOpen;
+            if (Day2ClassificationSlip.AnyOpen) rulesOpen = false;
+            if (taskState != null) ShiftClock.Track(taskState.CurrentDay);
+            bool endless = DeadLetter.Atmosphere.HorrorEvents.EndlessHorrorActive;
+            glitchLevel = Mathf.MoveTowards(glitchLevel, endless ? 1f : 0f, Time.unscaledDeltaTime * (endless ? 0.6f : 1.5f));
+            PaperNotice.GlitchLevel = glitchLevel;
         }
 
         private void OnGUI()
@@ -45,108 +46,229 @@ namespace DeadLetter.UI
                 taskState = FindAnyObjectByType<LetterTaskState>();
             if (dayCycle == null)
                 dayCycle = FindAnyObjectByType<DayCycleManager>();
+            if (tutorial == null)
+                tutorial = FindAnyObjectByType<LetterTutorialHUD>();
             if (taskState == null)
                 return;
-            // 업무 패널이 숨겨질 때(작업대·신원 확인 화면 등)는 같이 숨김
-            if (anchorPanel != null && !anchorPanel.gameObject.activeInHierarchy)
-                return;
-            if (Cursor.lockState != CursorLockMode.Locked)
+            if (Cursor.lockState != CursorLockMode.Locked || InGamePauseMenu.IsOpen || taskState.WorkstationViewOpen || DayOneIdentityPanel.IsAnyOpen)
                 return;
 
-            float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 1080f), 0.7f, 1.4f);
-            EnsureStyles(scale);
-
-            // 위치: 업무 패널 바로 아래, 같은 폭
-            Rect anchor = GetAnchorScreenRect(scale);
-            float lineH = 24f * scale;
-            float pad = 10f * scale;
-
+            PaperUI.Begin();
+            float S = PaperUI.S;
+            GUI.depth = 10;
             BuildLines();
-            int count = collapsed ? 0 : lines.Count;
-            float height = pad * 2f + lineH * (count + 1);
-            // 글씨가 잘리지 않게: 가장 긴 줄에 맞춰 왼쪽으로 넓힘
-            float need = anchor.width;
-            if (!collapsed)
-                foreach ((string text, bool done, bool next) in lines)
-                {
-                    lineStyle.fontStyle = next ? FontStyle.Bold : FontStyle.Normal;
-                    need = Mathf.Max(need, lineStyle.CalcSize(new GUIContent("■ " + text)).x + pad * 2f + 12f * scale);
-                }
-            need = Mathf.Min(need, Screen.width * 0.6f);
-            Rect panel = new(anchor.xMax - need, anchor.yMax + 6f * scale, need, height);
 
-            Color prev = GUI.color;
-            GUI.color = new Color(0.03f, 0.025f, 0.03f, 0.82f);
-            GUI.DrawTexture(panel, Texture2D.whiteTexture);
-            GUI.color = new Color(0.92f, 0.28f, 0.08f, 1f);
-            GUI.DrawTexture(new Rect(panel.x, panel.y, 3f * scale, panel.height), Texture2D.whiteTexture);
-            GUI.color = prev;
-
-            float x = panel.x + pad + 4f * scale;
-            float w = panel.width - pad * 2f - 4f * scale;
-            float y = panel.y + pad;
-            GUI.Label(new Rect(x, y, w, lineH), collapsed ? "업무 목록  [Tab] 펼치기" : "업무 목록  [Tab] 접기", headerStyle);
-            y += lineH;
-            if (collapsed)
-                return;
-
-            foreach ((string text, bool done, bool next) in lines)
+            float g = Glitch;
+            if (g <= 0.01f)
             {
-                lineStyle.normal.textColor = done ? DoneColor : TodoColor;
-                lineStyle.fontStyle = next ? FontStyle.Bold : FontStyle.Normal;
-                string mark = done ? "■" : next ? "▶" : "□";
-                GUI.Label(new Rect(x, y, w, lineH), $"{mark} {text}", lineStyle);
-                y += lineH;
+                DrawBody(S, false);
+                return;
+            }
+
+            // ── 무한 복도: UI가 깨지는 연출 ──
+            Matrix4x4 baseM = GUI.matrix;
+            int tick = (int)(Time.unscaledTime * 14f);
+            var rng = new System.Random(tick * 7919);
+            float R01() => (float)rng.NextDouble();
+            bool burst = R01() < 0.25f + g * 0.45f;              // 크게 튀는 프레임
+            float jx = (R01() - 0.5f) * (burst ? 60f : 8f) * g * S;
+            float jy = (R01() - 0.5f) * (burst ? 18f : 3f) * g * S;
+            float split = (burst ? 9f : 3f) * g * S;
+
+            // 색 갈라짐 (빨강·청록 잔상)
+            PaperUI.Scramble = g * (burst ? 0.45f : 0.12f);
+            GUI.matrix = Matrix4x4.Translate(new Vector3(jx + split, jy, 0f)) * baseM;
+            PaperUI.Tint = new Color(1f, 0.15f, 0.15f, 0.45f * g);
+            DrawBody(S, true);
+            GUI.matrix = Matrix4x4.Translate(new Vector3(jx - split, jy, 0f)) * baseM;
+            PaperUI.Tint = new Color(0.1f, 0.95f, 1f, 0.4f * g);
+            DrawBody(S, true);
+
+            // 본체 (가끔 깜빡이며 사라짐)
+            GUI.matrix = Matrix4x4.Translate(new Vector3(jx, jy, 0f)) * baseM;
+            PaperUI.Tint = new Color(1f, 1f, 1f, R01() < 0.08f * g ? 0.15f : 1f);
+            DrawBody(S, true);
+            GUI.matrix = baseM;
+            PaperUI.Tint = Color.white;
+            PaperUI.Scramble = 0f;
+
+            // 가로로 찢어지는 줄 (어두운 띠 + 밝은 잡음 선)
+            int tears = Mathf.RoundToInt((burst ? 7f : 2f) * g);
+            for (int k = 0; k < tears; k++)
+            {
+                bool right = R01() < 0.6f;
+                float ty = R01() * (right ? NoteBottomRef + 40f : 160f) * S;
+                float th = (2f + R01() * (burst ? 22f : 6f)) * S;
+                float tw = (200f + R01() * 380f) * S;
+                float tx = right ? Screen.width - tw - R01() * 60f * S : R01() * 80f * S;
+                PaperUI.Fill(new Rect(tx + (R01() - 0.5f) * 40f * S, ty, tw, th), new Color(0f, 0f, 0f, 0.85f));
+                if (R01() < 0.5f)
+                    PaperUI.Fill(new Rect(tx, ty + th, tw * R01(), 1.5f * S), new Color(0.9f, 0.9f, 0.85f, 0.5f * g));
             }
         }
 
-        private Rect GetAnchorScreenRect(float scale)
-        {
-            float defaultWidth = 420f * scale;
-            Rect fallback = new(Screen.width - defaultWidth - 28f * scale, 28f * scale, defaultWidth, 130f * scale);
-            if (anchorPanel == null)
-                return fallback;
+        /// <summary>무한 복도 동안 0→1 로 올라가는 UI 깨짐 세기</summary>
+        private float glitchLevel;
+        private float Glitch => glitchLevel;
 
-            Canvas canvas = anchorPanel.GetComponentInParent<Canvas>();
-            Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-            anchorPanel.GetWorldCorners(corners);
-            Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]); // 왼쪽 아래
-            Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]); // 오른쪽 위
-            float xMin = Mathf.Min(a.x, b.x), xMax = Mathf.Max(a.x, b.x);
-            float yTop = Screen.height - Mathf.Max(a.y, b.y);
-            float yBottom = Screen.height - Mathf.Min(a.y, b.y);
-            if (xMax - xMin < 40f || yBottom <= yTop)
-                return fallback;
-            return new Rect(xMin, yTop, xMax - xMin, yBottom - yTop);
+        private void DrawBody(float S, bool glitched)
+        {
+            // ── 왼쪽 위: DAY · 시각 · 장소 ──
+            Rect dayRect = PaperUI.TL(40, 36, 170, 64);
+            PaperUI.Fill(PaperUI.TL(36, 34, 3, 64), new Color(0.6f, 0.35f, 0.2f, 0.9f));
+            PaperUI.Text(PaperUI.TL(44, 36, 170, 60), $"DAY {taskState.CurrentDay}", PaperUI.MonoBold, 40f, new Color(0.93f, 0.9f, 0.84f, 1f));
+            float dw = PaperUI.Measure($"DAY {taskState.CurrentDay}", PaperUI.MonoBold, 40f).x;
+            PaperUI.Text(new Rect(dayRect.x + 4f * S + dw + 22f * S, dayRect.y, 220f * S, 60f * S), (glitched && Time.unscaledTime % 1f < 0.35f ? (Random.value < 0.5f ? "??:??" : "04:44") : ShiftClock.Text), PaperUI.MonoFont, 40f, new Color(0.86f, 0.26f, 0.22f, 1f));
+            PaperUI.Text(PaperUI.TL(44, 92, 300, 34), (glitched && Time.unscaledTime % 0.7f < 0.3f ? "복도 복도 복도 복도" : PlaceName.Current), PaperUI.SerifR, 20f, new Color(0.86f, 0.83f, 0.78f, 1f));
+
+            // ── 오른쪽 위: 메모지 ──
+            DrawStickyNote(S);
+
+            // ── 왼쪽 아래: 키 안내 ──
+            if (!Day2ClassificationSlip.AnyOpen)   // 분류 전표가 떠 있으면 전표 쪽 키 안내만 보이게
+            {
+                Color hint = new(0.85f, 0.82f, 0.76f, 0.9f);
+                PaperUI.KeyHint(PaperUI.BL(48, 92, 50, 36), "TAB", rulesOpen ? "닫기" : "수칙", hint);
+                PaperUI.KeyHint(PaperUI.BL(48, 44, 50, 36), "ESC", "정지", hint);
+            }
+
+            if (rulesOpen && !Day2ClassificationSlip.AnyOpen)
+                PaperScreens.RulesCard(PaperUI.BL(130, 150, 560, 560), false);
         }
+
+        private int waitingCount;
+        /// <summary>메모지 아래 끝 (1080 기준) — NOTICE 알림이 메모지와 겹치지 않게</summary>
+        public static float NoteBottomRef { get; private set; } = 400f;
+        private string nextAction = "";
+
+        /// <summary>
+        /// 메모지: 지금 무슨 업무인지 / 지금 당장 할 일(크게) / 이 민원의 단계 체크리스트 / 남은 민원 수
+        /// </summary>
+        private void DrawStickyNote(float S)
+        {
+            int stepDone = 0, firstTodo = -1;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                if (lines[i].done) stepDone++;
+                else if (firstTodo < 0) firstTodo = i;
+            }
+
+            const int maxRows = 6;
+            int from = 0;
+            if (lines.Count > maxRows)
+                from = Mathf.Clamp((firstTodo < 0 ? lines.Count : firstTodo) - 2, 0, lines.Count - maxRows);
+            int rows = Mathf.Min(maxRows, lines.Count);
+
+            const float W = 380f, textW = 316f;
+            string title = tutorial != null ? tutorial.GetCurrentWorkLabel() : "편지 처리";
+            float titleH = PaperUI.Measure(title, PaperUI.Serif, 25f).x > textW * S ? 70f : 38f;
+            string now = "▶ " + nextAction;
+            // 한 줄에 들어가면 그대로, 조금 넘치면 글씨를 줄이고, 그래도 길면 줄바꿈한 높이만큼 칸을 키움
+            float nowW = (W - 68f) * S;
+            float nowSize = 21f;
+            float oneLine = PaperUI.Measure("<b>" + now + "</b>", PaperUI.Serif, nowSize).x;
+            if (oneLine > nowW) nowSize = Mathf.Max(17f, nowSize * nowW / oneLine);
+            float nowH = PaperUI.MeasureHeight(now, PaperUI.Serif, nowSize, nowW, FontStyle.Bold) / S + 4f;
+            float h = 66f + titleH + 12f + 26f + nowH + 14f + (rows > 0 ? 30f + rows * 32f : 0f) + (waitingCount > 0 ? 34f : 0f) + 18f;
+            Rect note = PaperUI.TR(46, 36, W, h);
+            NoteBottomRef = 36f + h;
+            Matrix4x4 m = GUI.matrix;
+            GUIUtility.RotateAroundPivot(1.2f, note.center);
+            PaperUI.Sheet(note, "paper_yellow", 0f, 10f);
+            float x = note.x, y = note.y;
+            Rect L(float lx, float ly, float w, float hh) => new(x + lx * S, y + ly * S, w * S, hh * S);
+
+            PaperUI.Text(L(30, 28, 160, 24), PaperUI.Spaced("TODAY"), PaperUI.MonoFont, 15f, PaperUI.InkSoft);
+            PaperUI.Text(L(150, 26, 200, 28), $"처리 {taskState.CompletedRequests} / {taskState.RequiredRequestsPerDay}건", PaperUI.SerifR, 16f, PaperUI.InkSoft, TextAnchor.MiddleRight);
+            float cy = 60f;
+            PaperUI.Text(L(28, cy, textW, titleH), title, PaperUI.Serif, 25f, PaperUI.Ink, TextAnchor.UpperLeft, 0f, true);
+            cy += titleH + 12f;
+
+            // 지금 할 일 (빨간 테두리 칸)
+            Rect nowBox = L(22, cy, W - 44f, 26f + nowH + 8f);
+            PaperUI.Fill(nowBox, new Color(0.72f, 0.14f, 0.12f, 0.08f));
+            PaperUI.Frame(nowBox, TodoColor, 2f);
+            PaperUI.Text(L(34, cy + 4, 200, 22), "지금 할 일", PaperUI.SerifR, 14f, TodoColor);
+            PaperUI.Text(L(34, cy + 26, W - 68f, nowH), now, PaperUI.Serif, nowSize, TodoColor, TextAnchor.UpperLeft, 0f, true, FontStyle.Bold);
+            cy += 26f + nowH + 8f + 14f;
+
+            if (rows > 0)
+            {
+                PaperUI.Text(L(30, cy, 300, 26), $"이 민원 진행  {stepDone} / {lines.Count}", PaperUI.SerifR, 15f, PaperUI.InkSoft);
+                cy += 30f;
+                for (int i = from; i < from + rows; i++)
+                {
+                    (string text, bool isDone, bool next) = lines[i];
+                    Color c = isDone ? DoneColor : next ? TodoColor : new Color(0.45f, 0.4f, 0.34f, 1f);
+                    Rect box = L(32, cy + 8, 15, 15);
+                    if (isDone) PaperUI.Fill(box, c); else PaperUI.Frame(box, c, 1.8f);
+                    Rect tr = L(58, cy, W - 80f, 30);
+                    // 끝낸 단계는 '날인 완료'처럼 결과로 바꿔서 표시 (취소선 대신)
+                    string t = isDone ? "✓ " + DoneLabel(text.Trim()) : text.Trim();
+                    Font f = next || isDone ? PaperUI.Serif : PaperUI.SerifR;
+                    float size = 17f * Mathf.Clamp(tr.width / Mathf.Max(1f, PaperUI.Measure(t, f, 17f).x * (next ? 1.08f : 1f)), 0.62f, 1f);
+                    PaperUI.Text(tr, next ? "<b>" + t + "</b>" : t, f, size, c);
+                    cy += 32f;
+                }
+            }
+            if (waitingCount > 0)
+            {
+                PaperUI.Fill(L(30, cy + 6, W - 60f, 1.2f), new Color(0.3f, 0.27f, 0.2f, 0.4f));
+                PaperUI.Text(L(30, cy + 8, W - 60f, 26), $"대기 중인 민원  {waitingCount}건", PaperUI.SerifR, 15f, PaperUI.InkSoft);
+            }
+            GUI.matrix = m;
+            PaperUI.Image(new Rect(note.x + note.width * 0.5f - 18f * S, note.y - 14f * S, 34f * S, 34f * S), "pin", Color.white);
+        }
+
+        /// <summary>끝낸 단계를 결과 문구로 ([편지]/[박스] 업무 구분)</summary>
+        private static string DoneLabel(string step) => step switch
+        {
+            "모니터로 신원 확인" => "신원 확인 완료",
+            "민원인에게 편지 받기" => "[편지] 접수 완료",
+            "민원인에게 편지·민원 받기" => "[편지] 편지·민원 접수 완료",
+            "작업실 작업대 열기" => "[편지] 작업대 확인 완료",
+            "필수 우표만 붙이기" => "[편지] 우표 부착 완료",
+            "편지 우표 붙이기" => "[편지] 우표 부착 완료",
+            "편지 도장 찍기" => "[편지] 날인 완료",
+            "우편함에 편지 넣기" => "[편지] 우편함 발송 완료",
+            "창구에서 요청 물품 받기" => "[박스] 물품 수령 완료",
+            "창고에서 요청 물품 찾기" => "[박스] 물품 확보 완료",
+            "창고에서 빈 박스 확보" => "[박스] 빈 박스 확보 완료",
+            "작업실 포장대에서 포장" => "[박스] 포장 완료",
+            "박스 도장 찍고 택배 들기 (분류 전표 확인)" => "[박스] 박스 날인 완료 · 택배 듦",
+            "컨베이어 벨트로 박스 발송" => "[박스] 컨베이어 발송 완료",
+            "민원인에게 박스 직접 전달 (컨베이어 X)" => "[박스] 민원인 전달 완료",
+            "민원인에게 발송 완료 알리기" => "발송 완료 안내 끝",
+            "민원인에게 발송 결과 알리기" => "발송 결과 안내 끝",
+            _ => step + " 완료"
+        };
 
         private void BuildLines()
         {
             lines.Clear();
-
-            // 오늘 민원 목록
+            waitingCount = 0;
             if (dayCycle != null)
-            {
-                int n = 0;
                 foreach ((string label, bool done, bool current, bool appeared) in dayCycle.GetTodayRequestList())
-                {
-                    n++;
-                    string text = appeared ? $"민원 {n}  {label}" : $"민원 {n}  (대기 중)";
-                    if (current) text += "  — 처리 중";
-                    lines.Add((text, done, current));
-                }
-            }
+                    if (!done && !current) waitingCount++;
 
-            // 지금 처리 중인 민원의 세부 단계
+            // 지금 처리 중인 민원의 세부 단계만 (어떤 업무를 하고 있는지 바로 보이게)
             List<(string, bool)> steps = BuildCurrentSteps();
-            if (steps.Count == 0)
-                return;
             bool nextMarked = false;
+            nextAction = "";
             foreach ((string label, bool done) in steps)
             {
                 bool next = !done && !nextMarked;
-                if (next) nextMarked = true;
-                lines.Add(("    " + label, done, next));
+                if (next) { nextMarked = true; nextAction = label; }
+                lines.Add((label, done, next));
+            }
+            if (string.IsNullOrEmpty(nextAction))
+            {
+                if (taskState.RequiredDayComplete)
+                    nextAction = taskState.CurrentDay >= 3 ? "마지막 민원인 배웅 후 소파에서 잠자기" : "오늘 업무 끝 — 소파에서 잠자기";
+                else if (tutorial != null)
+                    nextAction = tutorial.GetNextActionLabel();
+                else
+                    nextAction = "창구에서 다음 민원인 기다리기";
             }
         }
 
@@ -163,8 +285,7 @@ namespace DeadLetter.UI
                     return steps;
                 bool dispatch = request.Definition.RequestType == MailRequestType.Dispatch;
                 bool accepted = request.RequestAccepted && taskState.HasLetter || request.Completed;
-                if (dayCycle.IsDayTwoActive)
-                    steps.Add(("모니터로 신원 확인", dayCycle.CurrentDayTwoIdentityVerified || request.RequestAccepted));
+                steps.Add(("모니터로 신원 확인", dayCycle.CurrentDayTwoIdentityVerified || dayCycle.CurrentDayThreeIdentityVerified || request.RequestAccepted));
                 steps.Add(("민원인에게 편지·민원 받기", accepted || request.RequestAccepted));
                 steps.Add((dispatch ? "창구에서 요청 물품 받기" : "창고에서 요청 물품 찾기", request.ItemsSecured));
                 steps.Add(("창고에서 빈 박스 확보", request.EmptyBoxSecured));
@@ -198,29 +319,6 @@ namespace DeadLetter.UI
             steps.Add(("우편함에 편지 넣기", taskState.LetterMailed));
             steps.Add(("민원인에게 발송 결과 알리기", false));
             return steps;
-        }
-
-        private void EnsureStyles(float scale)
-        {
-            int lineSize = Mathf.RoundToInt(15f * scale);
-            if (lineStyle != null && lineStyle.fontSize == lineSize)
-                return;
-
-            Font font = KoreanGuiFont.Get();
-            lineStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = font,
-                fontSize = lineSize,
-                clipping = TextClipping.Clip,
-                wordWrap = false,
-                alignment = TextAnchor.MiddleLeft
-            };
-            headerStyle = new GUIStyle(lineStyle)
-            {
-                fontSize = Mathf.RoundToInt(14f * scale),
-                fontStyle = FontStyle.Bold,
-                normal = { textColor = HeaderColor }
-            };
         }
     }
 }

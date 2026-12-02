@@ -59,16 +59,119 @@ namespace DeadLetter.UI
             PreviewAudio();
         }
 
+        // ── UI 시안 01~03 (종이 메뉴) ──
+        private enum PaperPage { Main, Options, Exit }
+        private PaperPage page = PaperPage.Main;
+        private int selectedTag;
+        private PaperSettingsForm settingsForm;
+        private readonly float[] tagLift = new float[3];
+
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null || !keyboard.escapeKey.wasPressedThisFrame || transitionStarted)
+            if (keyboard == null || transitionStarted)
                 return;
 
-            if (exitPanel != null && exitPanel.activeSelf)
-                HideExitConfirmation();
-            else if (optionsPanel != null && optionsPanel.activeSelf)
-                HideOptions();
+            if (page == PaperPage.Main)
+            {
+                if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame) selectedTag = (selectedTag + 2) % 3;
+                if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame) selectedTag = (selectedTag + 1) % 3;
+                if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
+                    ChooseTag(selectedTag);
+            }
+            else if (page == PaperPage.Exit)
+            {
+                if (keyboard.escapeKey.wasPressedThisFrame) page = PaperPage.Main;
+            }
+            else if (page == PaperPage.Options && (settingsForm == null || !settingsForm.IsOpen))
+                page = PaperPage.Main;
+        }
+
+        private void ChooseTag(int index)
+        {
+            selectedTag = index;
+            switch (index)
+            {
+                case 0: StartGame(); break;
+                case 1:
+                    settingsForm ??= new PaperSettingsForm { PreviewAudio = (m, mu) => { if (videoAudio != null) videoAudio.volume = Mathf.Clamp01(m * mu); } };
+                    settingsForm.Open();
+                    page = PaperPage.Options;
+                    break;
+                case 2: page = PaperPage.Exit; break;
+            }
+        }
+
+        private void OnGUI()
+        {
+            PaperUI.Begin();
+            float S = PaperUI.S;
+            GUI.depth = 0;
+
+            // 배경 = 원래 타이틀 영상 (로고 + 빙글빙글 도는 편지). 가장자리만 살짝 어둡게
+            PaperUI.Image(new Rect(0, 0, Screen.width, Screen.height), "vignette", new Color(1f, 1f, 1f, 0.6f));
+
+            bool interactive = page == PaperPage.Main && !transitionStarted;
+
+            // 영상 속 예전 메뉴 글씨(START / OPTIONS / EXIT) 가리기 — 영상 바탕이 검은색이라 티 안 남
+            PaperUI.Fill(PaperUI.R(120, 560, 320, 340), Color.black);
+
+            // 영상 로고 위에 '수취인 불명' 도장
+            PaperUI.StampBox(PaperUI.R(776, 112, 284, 76), "수취인 불명", new Color(0.72f, 0.12f, 0.12f, 0.85f), 40f, -11f);
+
+            // 꼬리표 3장
+            string[] ko = { "출근", "설정", "퇴근" };
+            string[] en = { "START", "OPTIONS", "EXIT" };
+            float[] tx = { 140, 434, 728 };
+            float[] ty = { 540, 566, 548 };
+            float[] ta = { -1.5f, 1.2f, -0.4f };
+            for (int i = 0; i < 3; i++)
+            {
+                Rect hit = PaperUI.R(tx[i], ty[i], 250, 372);
+                if (interactive && PaperUI.Hover(hit)) selectedTag = i;
+                tagLift[i] = Mathf.MoveTowards(tagLift[i], i == selectedTag ? 1f : 0f, Time.unscaledDeltaTime * 6f);
+                float lift = tagLift[i] * 14f;
+                Rect tag = PaperUI.R(tx[i], ty[i] - lift, 250, 372);
+                if (i == selectedTag)
+                    PaperUI.Fill(new Rect(tag.center.x - 1f * S, tag.y - 80f * S, 2f * S, 116f * S), new Color(0.7f, 0.68f, 0.62f, 0.8f));
+                Matrix4x4 m = GUI.matrix;
+                GUIUtility.RotateAroundPivot(ta[i] + (i == selectedTag ? -0.8f : 0f), tag.center);
+                PaperUI.Sheet(tag, "paper_gray", 0f, 12f);
+                Color shade = new Color(0f, 0f, 0f, i == selectedTag ? 0f : 0.28f);
+                PaperUI.Image(new Rect(tag.center.x - 14f * S, tag.y + 24f * S, 28f * S, 28f * S), "circle", new Color(0.06f, 0.05f, 0.05f, 1f));
+                PaperUI.Text(new Rect(tag.x + 30f * S, tag.y + 74f * S, 200f * S, 30f * S), $"No. 0{i + 1}", PaperUI.MonoFont, 17f, PaperUI.InkSoft);
+                PaperUI.Text(new Rect(tag.x + 30f * S, tag.y + 116f * S, 220f * S, 90f * S), ko[i], PaperUI.Serif, 64f, PaperUI.Ink);
+                PaperUI.Text(new Rect(tag.x + 34f * S, tag.y + 204f * S, 220f * S, 36f * S), PaperUI.Spaced(en[i]), PaperUI.MonoFont, 22f, PaperUI.InkSoft);
+                if (i == selectedTag)
+                    PaperUI.StampBox(new Rect(tag.x + 138f * S, tag.y + 290f * S, 96f * S, 50f * S), "선택", new Color(0.72f, 0.15f, 0.14f, 0.9f), 24f, -16f, null, null, 3f);
+                PaperUI.Fill(tag, shade);
+                GUI.matrix = m;
+                if (interactive && PaperUI.Click(hit)) ChooseTag(i);
+            }
+
+            // 키 안내
+            Color hint = new Color(0.62f, 0.6f, 0.56f, 1f);
+            PaperUI.KeyHint(PaperUI.R(140, 990, 50, 34), "← →", "선택", hint);
+            PaperUI.KeyHint(PaperUI.R(264, 990, 68, 34), "ENTER", "결정", hint);
+
+            if (page == PaperPage.Options && settingsForm != null)
+            {
+                settingsForm.Draw();
+                PaperScreens.Corner("02 - OPTIONS");
+            }
+            else if (page == PaperPage.Exit)
+            {
+                int r = PaperScreens.ExitEnvelope(false);
+                if (r > 0) ExitGame();
+                else if (r < 0) page = PaperPage.Main;
+                PaperScreens.Corner("03 - EXIT CONFIRM");
+            }
+            else
+                PaperScreens.Corner("01 - MAIN MENU");
+
+            // 게임 시작 페이드 (UGUI 커튼은 OnGUI 아래에 그려지므로 여기서 한 번 더)
+            if (curtain != null && curtain.alpha > 0f)
+                PaperUI.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, curtain.alpha));
         }
 
         private void OnDestroy()
@@ -163,13 +266,8 @@ namespace DeadLetter.UI
             videoImage.color = Color.white;
             videoImage.raycastTarget = false;
             Stretch(videoImage.rectTransform);
-
-            mainPanel = CreatePanel(content, "Video Menu Hit Areas", Vector2.zero, Vector2.one);
-            CreateMenuButton(mainPanel.transform, "START", new Vector2(0.055f, 0.405f), new Vector2(0.235f, 0.49f), StartGame);
-            CreateMenuButton(mainPanel.transform, "OPTIONS", new Vector2(0.055f, 0.305f), new Vector2(0.235f, 0.39f), ShowOptions);
-            CreateMenuButton(mainPanel.transform, "EXIT", new Vector2(0.055f, 0.205f), new Vector2(0.235f, 0.29f), ShowExitConfirmation);
-
-            CreateModalInterface(content);
+            // 원래 영상(로고 + 빙글빙글 도는 편지)은 그대로 보여 주고, 영상 속 START/OPTIONS/EXIT 글씨만
+            // 새 꼬리표 메뉴(OnGUI)로 덮는다
 
             GameObject curtainObject = new GameObject("Transition Curtain");
             curtainObject.transform.SetParent(canvasObject.transform, false);
@@ -458,7 +556,7 @@ namespace DeadLetter.UI
             toggle.targetGraphic = box;
             toggle.graphic = check;
             toggle.isOn = Screen.fullScreen;
-            toggle.onValueChanged.AddListener(value => Screen.fullScreen = value);
+            toggle.onValueChanged.AddListener(value => ApplyScreenMode(Screen.currentResolution.width, Screen.currentResolution.height, value));
             CreateText(toggleObject.transform, "Label", "FULLSCREEN", 18, FontStyle.Bold,
                 new Vector2(0.15f, 0f), new Vector2(1f, 1f), TextAnchor.MiddleLeft, new Color(0.72f, 0.69f, 0.63f));
         }
@@ -563,13 +661,32 @@ namespace DeadLetter.UI
             Resolution resolution = resolutions[resolutionIndex];
             int width = resolution.width > 0 ? resolution.width : Screen.width;
             int height = resolution.height > 0 ? resolution.height : Screen.height;
-            Screen.SetResolution(width, height, fullscreen);
+            ApplyScreenMode(width, height, fullscreen);
             PlayerPrefs.SetFloat(VolumePreference, masterVolume);
             PlayerPrefs.SetFloat(MusicVolumePreference, musicVolume);
             PlayerPrefs.SetFloat(SfxVolumePreference, sfxVolume);
             PlayerPrefs.SetFloat(MouseSensitivityPreference, mouseSensitivity);
             PlayerPrefs.Save();
             PreviewAudio();
+        }
+
+        /// <summary>
+        /// 창모드 오류 수정: 창모드에서 모니터 해상도 그대로 창을 만들면 창이 화면보다 커져(제목줄·작업표시줄 때문에)
+        /// 아래·옆이 잘리거나 이상하게 보임 → 창모드는 모니터의 90% 안에 들어가는 크기로 줄여서 연다.
+        /// </summary>
+        public static void ApplyScreenMode(int width, int height, bool fullScreen)
+        {
+            int dw = Display.main != null && Display.main.systemWidth > 0 ? Display.main.systemWidth : Screen.currentResolution.width;
+            int dh = Display.main != null && Display.main.systemHeight > 0 ? Display.main.systemHeight : Screen.currentResolution.height;
+            if (fullScreen)
+            {
+                Screen.SetResolution(width, height, FullScreenMode.FullScreenWindow);
+                return;
+            }
+            float k = Mathf.Min(1f, dw * 0.9f / Mathf.Max(1, width), dh * 0.85f / Mathf.Max(1, height));
+            int w = Mathf.Max(640, Mathf.RoundToInt(width * k));
+            int h = Mathf.Max(360, Mathf.RoundToInt(height * k));
+            Screen.SetResolution(w, h, FullScreenMode.Windowed);
         }
 
         private void ApplySavedVolume(float value)

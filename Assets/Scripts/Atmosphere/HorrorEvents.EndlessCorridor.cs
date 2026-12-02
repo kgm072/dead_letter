@@ -36,6 +36,8 @@ namespace DeadLetter.Atmosphere
         [SerializeField, Range(0f, 40f)] private float endlessStretchFov = 18f;
 
         private EndlessPhase endlessPhase = EndlessPhase.Idle;
+        /// <summary>끝없는 복도 전조·돌입 중인지 (발소리 연출용)</summary>
+        public static bool EndlessHorrorActive { get; private set; }
         private float endlessPhaseStart, endlessNextTry = -1f, endlessLastInput;
         private float endlessDark, endlessRecoverFrom;
         private Vector3 endlessAxis;
@@ -522,6 +524,7 @@ namespace DeadLetter.Atmosphere
 
         private void LateUpdate()
         {
+            EndlessHorrorActive = endlessPhase == EndlessPhase.Precursor || endlessPhase == EndlessPhase.Active;
             if (endlessPhase == EndlessPhase.Active && player != null && endlessFogWeight > 0.97f) LoopInArm();
             else endlessHavePrev = false;
             if (fxDark == null) return;
@@ -531,6 +534,8 @@ namespace DeadLetter.Atmosphere
             // 화면 전체 어둡게 (+ 방 바뀔 때 지지직의 어두움)
             float a = Mathf.Clamp01(dark * 0.82f + swap * 0.55f * (1f - dark));
             a = Mathf.Max(a, endlessBlack);   // 탈출 중 완전한 암전
+            a = Mathf.Max(a, StareBlack);      // 얼굴을 빤히 보다가 눈을 감았다 뜨는 연출
+            dark = Mathf.Max(dark, StareDark);  // 빤히 볼수록 가장자리부터 어두워짐
             fxDark.enabled = a > 0.002f;
             fxDark.color = new Color(0f, 0f, 0f, a);
 

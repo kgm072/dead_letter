@@ -124,7 +124,7 @@ namespace DeadLetter.Mail
                 "하하, 일하시느라 고생 많으시네.",
                 "수고하세요. 뭐든 일이라는 게 쉬운 건 아니잖아요?")));
 
-        private static CustomerDialogueScenario Day1DrunkDriver() => Scenario(1, "drunk_driver", "음주운전",
+        private static CustomerDialogueScenario Day1DrunkDriver() => Scenario(1, "drunk_driver", CustomerNames.DrunkDriver,
             Section(Lines(
                     "저기……. 여기서 편지를 보낼 수 있다고 해서요.",
                     "네, 이거요. 늦기 전에 꼭 전달돼야 해서……. 부탁드릴게요."),
@@ -154,7 +154,7 @@ namespace DeadLetter.Mail
                 "아, 아니에요. 아무것도 아니에요. 죄송합니다.",
                 "감사합니다. 죄송합니다. 그럼 가 볼게요.")));
 
-        private static CustomerDialogueScenario Day1BadConstruction() => Scenario(1, "bad_construction", "부실공사",
+        private static CustomerDialogueScenario Day1BadConstruction() => Scenario(1, "bad_construction", CustomerNames.BadConstruction,
             Section(Lines(
                     "하하하! 여기가 맞구먼! 날이 어두워서 길을 한참 헤맸어!",
                     "편지 하나 보내려고 왔네. 뭐, 별일은 아니고 뭔가를 전할 사람이 있어서."),
@@ -167,7 +167,7 @@ namespace DeadLetter.Mail
                 DayOneIdentityCheckEvent),
             Section(Lines("하하! 수고하게. 몸도 좀 챙기고!")));
 
-        private static CustomerDialogueScenario Day1Drowned() => Scenario(1, "troublemaker", "익사자",
+        private static CustomerDialogueScenario Day1Drowned() => Scenario(1, "troublemaker", CustomerNames.Drowned,
             Section(Lines(
                     "아, 여기가 맞아요? 길 찾기 더럽게 어렵네 진짜.",
                     "편지 보내러 왔는데. 오래 걸리는 거면 그냥 관두고."),
@@ -192,7 +192,7 @@ namespace DeadLetter.Mail
                         "원래 일하다가 보면 조금 타고, 그러는 거죠."))),
             Section(Lines("할 건 끝났으니까 이만 갈게요. 일 열심히 해요~!")));
 
-        private static CustomerDialogueScenario Day2DrunkDriver() => Scenario(2, "drunk_driver", "음주운전",
+        private static CustomerDialogueScenario Day2DrunkDriver() => Scenario(2, "drunk_driver", CustomerNames.DrunkDriver,
             Section(Lines("이거……. 제가 받는 게 맞나요?"),
                 Choice(
                     "(숙취해소제를 전달하며) 네, 본인 확인 되셨습니다.", Lines(
@@ -217,7 +217,7 @@ namespace DeadLetter.Mail
                     "죄송해요, 설명을 하기엔 조금 어려워서.")),
             Section(Lines("……아, …찌, 죄송해요! 일을 방해했네요. …감사합니다, 수고하세요.")));
 
-        private static CustomerDialogueScenario Day2BadConstruction() => Scenario(2, "bad_construction", "부실공사",
+        private static CustomerDialogueScenario Day2BadConstruction() => Scenario(2, "bad_construction", CustomerNames.BadConstruction,
             Section(Lines("이거 받으라며. 그래서 왔는데. 어디에 물건이 있다는 거야?")),
             Section(Lines(
                     "…… 절연장갑까지 있네.",
@@ -227,7 +227,7 @@ namespace DeadLetter.Mail
                     "……아닙니다. 안녕히 가세요.", Array.Empty<string>()),
                 Lines("됐어, 신경 쓰지 말게. 생각해 보면 자네 잘못은 아니니까.")));
 
-        private static CustomerDialogueScenario Day2Drowned() => Scenario(2, "troublemaker", "익사자",
+        private static CustomerDialogueScenario Day2Drowned() => Scenario(2, "troublemaker", CustomerNames.Drowned,
             Section(Lines("안녕, 오라고 해서 왔어요. 그나저나 줄 게 있는 것 같던데, 빨리 주세요.")),
             Section(Lines(
                     "…뭐야, 누가 이런 걸 보냈어?",
@@ -255,7 +255,7 @@ namespace DeadLetter.Mail
                     "그래도 전달받아서 그런지 조금 나아진 기분이네요. … 갈게요, 안녕."),
                 DayThreeRedBalloonEvent, eventAtStart: true));
 
-        private static CustomerDialogueScenario Day3DrunkDriver() => Scenario(3, "drunk_driver", "음주운전",
+        private static CustomerDialogueScenario Day3DrunkDriver() => Scenario(3, "drunk_driver", CustomerNames.DrunkDriver,
             Section(Lines(
                     "이걸 보내면…… 끝나는 거겠죠? 아니, 끝날 리가 없나.",
                     "……죄송해요. 제가 무슨 말을 하는지 모르겠네요. 저한테는 이제 쓰지도 못하는 물건이 되어버렸네요."),
@@ -278,14 +278,14 @@ namespace DeadLetter.Mail
                 "……이럴 거면 그 때 잘 하지. 하지만, 과거는 바꿀 수 없으니까……",
                 "아, … 아! 이만 갈게요. 안녕히 계세요.")));
 
-        private static CustomerDialogueScenario Day3BadConstruction() => Scenario(3, "bad_construction", "부실공사",
+        private static CustomerDialogueScenario Day3BadConstruction() => Scenario(3, "bad_construction", CustomerNames.BadConstruction,
             Section(Lines("오, 이건가?")),
             Section(Lines(
                 "소주에 안주까지…… 하하, 이런 걸 받게 될 줄은 몰랐네.",
                 "……참. 이런 걸 마신다고 뭐가 달라지겠나.",
                 "그래도 보내 준 성의가 있으니 받아야지.")));
 
-        private static CustomerDialogueScenario Day3Drowned() => Scenario(3, "troublemaker", "익사자",
+        private static CustomerDialogueScenario Day3Drowned() => Scenario(3, "troublemaker", CustomerNames.Drowned,
             Section(Lines("어제, 많이 생각해봤는데. 아무래도 보내야 할 것 같아서…"),
                 Choice(
                     "무엇을 보내시겠어요?", Lines(

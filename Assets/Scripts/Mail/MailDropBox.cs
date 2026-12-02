@@ -49,31 +49,11 @@ namespace DeadLetter.Mail
             }
         }
 
-        private void OnGUI()
-        {
-            if (string.IsNullOrEmpty(message) || Time.time > messageUntil)
-                return;
-
-            messageStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                font = KoreanGuiFont.Get(),
-                fontSize = 20,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-                wordWrap = true,
-                normal = { textColor = new Color(0.96f, 0.92f, 0.84f, 1f) }
-            };
-            float y = TestCustomerNPC.AnyDialogueShowing ? Screen.height * 0.13f : Screen.height - 155f; // 대사창과 겹치지 않게
-            Rect panel = new Rect(Screen.width * 0.5f - 340f, y, 680f, 80f);
-            Color previous = GUI.color;
-            GUI.color = new Color(0.025f, 0.02f, 0.03f, 0.94f);
-            GUI.DrawTexture(panel, Texture2D.whiteTexture);
-            GUI.color = previous;
-            GUI.Label(panel, message, messageStyle);
-        }
+        // 알림은 UI 시안의 오른쪽 NOTICE 로 표시 (PaperNotice)
 
         private void ShowMessage(string value)
         {
+            DeadLetter.UI.PaperNotice.Show(value, 4f);
             message = value;
             messageUntil = Time.time + 4f;
         }

@@ -40,7 +40,8 @@ namespace DeadLetter.Mail
 
         public bool CanInteract(GameObject interactor)
         {
-            return !workspaceOpen && taskState != null && taskState.HasLetter && !taskState.LetterMailed;
+            // 처리 끝난 편지(필요한 우표 + 도장)는 우편함에 넣을 때까지 다시 열 수 없음
+            return !workspaceOpen && taskState != null && taskState.HasLetter && !taskState.LetterMailed && !taskState.ReadyToMail;
         }
 
         public void Interact(GameObject interactor)
@@ -61,10 +62,25 @@ namespace DeadLetter.Mail
             Cursor.visible = true;
         }
 
+        private float autoCloseAt = -1f;
+
         private void Update()
         {
             if (workspaceOpen && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
                 CloseWorkspace();
+
+            // 필요한 우표만 붙이고 도장까지 찍으면 잠깐 보여준 뒤 창이 자동으로 닫히고 '편지를 들었습니다'
+            if (workspaceOpen && taskState != null && taskState.ReadyToMail)
+            {
+                if (autoCloseAt < 0f) autoCloseAt = Time.unscaledTime + 0.8f;
+                else if (Time.unscaledTime >= autoCloseAt)
+                {
+                    autoCloseAt = -1f;
+                    CloseWorkspace();
+                    DeadLetter.UI.PaperNotice.Show("편지를 들었습니다 — 우표 부착 · 날인 완료. 우편함에 넣으세요.", 5f);
+                }
+            }
+            else autoCloseAt = -1f;
         }
 
         private void OnDisable()
@@ -73,198 +89,336 @@ namespace DeadLetter.Mail
                 CloseWorkspace();
         }
 
+        // ── UI 시안 06: 편지 처리 작업대 ──
+        private readonly struct StampKind
+        {
+            public readonly WorkTool Tool; public readonly LetterStamp Stamp; public readonly string Name; public readonly string Icon; public readonly Color Color;
+            public StampKind(WorkTool t, LetterStamp s, string n, string i, Color c) { Tool = t; Stamp = s; Name = n; Icon = i; Color = c; }
+        }
+
+        private static readonly StampKind[] Kinds =
+        {
+            new(WorkTool.FireStamp, LetterStamp.Fire, "불", "icon_fire", new Color(0.72f, 0.12f, 0.1f)),
+            new(WorkTool.WaterStamp, LetterStamp.Water, "물", "icon_water", new Color(0.1f, 0.35f, 0.55f)),
+            new(WorkTool.ElectricityStamp, LetterStamp.Electricity, "전기", "icon_elec", new Color(0.78f, 0.5f, 0.05f)),
+            new(WorkTool.ShockStamp, LetterStamp.Shock, "충격", "icon_shock", new Color(0.13f, 0.27f, 0.62f)),
+            new(WorkTool.MedicineStamp, LetterStamp.Medicine, "약", "icon_med", new Color(0.12f, 0.4f, 0.18f)),
+            new(WorkTool.AlcoholStamp, LetterStamp.Alcohol, "술", "icon_alcohol", new Color(0.5f, 0.2f, 0.45f)),
+        };
+
         private void OnGUI()
         {
             if (!workspaceOpen || taskState == null)
                 return;
 
-            EnsureStyles();
-            float scale = Mathf.Min(Screen.width / 1280f, Screen.height / 720f);
-            Matrix4x4 previousMatrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
-            float width = Screen.width / scale;
-            float height = Screen.height / scale;
+            DeadLetter.UI.PaperUI.Begin();
+            float S = DeadLetter.UI.PaperUI.S;
+            Color ink = DeadLetter.UI.PaperUI.Ink, soft = DeadLetter.UI.PaperUI.InkSoft, red = DeadLetter.UI.PaperUI.StampRed, pen = DeadLetter.UI.PaperUI.PenBlue;
+            Font serif = DeadLetter.UI.PaperUI.Serif, serifR = DeadLetter.UI.PaperUI.SerifR, mono = DeadLetter.UI.PaperUI.MonoFont, monoB = DeadLetter.UI.PaperUI.MonoBold;
 
-            DrawRect(new Rect(0f, 0f, width, height), new Color(0.018f, 0.014f, 0.02f, 0.94f));
-            GUI.Label(new Rect(54f, 34f, 700f, 42f), "편지 처리 작업대", titleStyle);
-            GUI.Label(new Rect(56f, 78f, 800f, 28f), $"민원인  {GetCustomerDisplayName(taskState.CustomerDisplayName)}     접수 번호  {GetLetterDisplayId(taskState.LetterId)}", labelStyle);
+            DeadLetter.UI.PaperUI.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.03f, 0.03f, 0.028f, 0.96f));
+            DeadLetter.UI.PaperUI.Image(new Rect(0, 0, Screen.width, Screen.height), "vignette", Color.white);
 
-            Rect envelope = new Rect(95f, 145f, 760f, 430f);
-            DrawRect(envelope, new Color(0.78f, 0.72f, 0.57f, 1f));
-            DrawRect(new Rect(envelope.x + 12f, envelope.y + 12f, envelope.width - 24f, envelope.height - 24f), new Color(0.66f, 0.59f, 0.45f, 1f));
-            GUI.Label(new Rect(envelope.x + 220f, envelope.y + 125f, 330f, 40f), "데드 레터 우편국", centerStyle);
+            // 머리 카드
+            Rect head = DeadLetter.UI.PaperUI.R(70, 40, 700, 206);
+            DeadLetter.UI.PaperUI.Sheet(head, "paper", -0.6f, 12f);
+            Matrix4x4 m0 = GUI.matrix;
+            GUIUtility.RotateAroundPivot(-0.6f, head.center);
+            Rect H(float lx, float ly, float w, float h) => new(head.x + lx * S, head.y + ly * S, w * S, h * S);
+            DeadLetter.UI.PaperUI.Text(H(32, 30, 400, 24), DeadLetter.UI.PaperUI.Spaced($"WORKBENCH · DAY {taskState.CurrentDay:00}"), mono, 15f, soft);
+            DeadLetter.UI.PaperUI.Text(H(420, 26, 244, 24), DeadLetter.UI.PaperUI.Spaced($"No. {LetterNumber()}"), mono, 15f, soft, TextAnchor.MiddleRight);
+            DeadLetter.UI.PaperUI.Text(H(30, 56, 640, 76), "편지 처리 작업대", serif, 50f, ink);
+            DeadLetter.UI.PaperUI.Fill(H(32, 130, 636, 2), ink);
+            float nx = 32f;
+            DeadLetter.UI.PaperUI.Text(H(nx, 146, 90, 40), "민원인", serifR, 21f, soft);
+            string customer = GetCustomerDisplayName(taskState.CustomerDisplayName);
+            DeadLetter.UI.PaperUI.Text(H(nx + 76, 140, 220, 48), customer, serifR, 29f, pen);
+            float cw = DeadLetter.UI.PaperUI.Measure(customer, serifR, 29f).x / S;
+            DeadLetter.UI.PaperUI.Text(H(nx + 120 + cw, 146, 110, 40), "접수 번호", serifR, 21f, soft);
+            DeadLetter.UI.PaperUI.Text(H(nx + 226 + cw, 146, 300, 40), GetLetterDisplayId(taskState.LetterId), monoB, 20f, ink);
+            GUI.matrix = m0;
 
-            Rect stampArea = new Rect(envelope.x + 32f, envelope.yMax - 150f, 240f, 110f);
-            Rect postmarkArea = new Rect(envelope.xMax - 272f, envelope.yMax - 150f, 240f, 110f);
-            DrawRect(stampArea, new Color(0.19f, 0.16f, 0.13f, 0.32f));
-            DrawRect(postmarkArea, new Color(0.19f, 0.16f, 0.13f, 0.32f));
-            GUI.Label(new Rect(stampArea.x, stampArea.y + 38f, stampArea.width, 24f), "우표 부착 위치", centerStyle);
-            GUI.Label(new Rect(postmarkArea.x, postmarkArea.y + 38f, postmarkArea.width, 24f), "도장 날인 위치", centerStyle);
+            // 봉투
+            Rect env = DeadLetter.UI.PaperUI.R(96, 280, 1062, 640);
+            DeadLetter.UI.PaperUI.Sheet(env, "envelope", -0.5f, 20f);
+            Matrix4x4 m1 = GUI.matrix;
+            GUIUtility.RotateAroundPivot(-0.5f, env.center);
+            Rect E(float lx, float ly, float w, float h) => new(env.x + lx * S, env.y + ly * S, w * S, h * S);
+            DeadLetter.UI.PaperUI.Text(E(56, 56, 500, 40), "데 드  레 터  우 편 국", serif, 25f, new Color(0.62f, 0.16f, 0.13f, 1f));
+            DeadLetter.UI.PaperUI.Text(E(56, 96, 600, 24), DeadLetter.UI.PaperUI.Spaced("DEAD LETTER POST OFFICE · NIGHT DESK"), mono, 14f, new Color(0.62f, 0.16f, 0.13f, 0.85f));
+            DeadLetter.UI.PaperUI.Text(E(306, 352, 100, 20), DeadLetter.UI.PaperUI.Spaced("TO"), mono, 13f, soft);
+            DeadLetter.UI.PaperUI.Text(E(304, 366, 700, 76), "[받는 사람] 귀하", serifR, 56f, pen);
+            DeadLetter.UI.PaperUI.Text(E(306, 436, 700, 48), "[받는 주소 · 호수]", serifR, 34f, pen);
 
-            if (GUI.Button(stampArea, GUIContent.none, GUIStyle.none))
+            // 도장 날인 위치 (빨간 점선 칸 — 기존 DEADLETTER 도장 모양에 맞춘 가로 칸)
+            Rect postmarkArea = E(470, 120, 340, 112);
+            // 우표 부착 위치 (점선 네모)
+            Rect stampArea = E(836, 46, 172, 200);
+            bool holdingStamp = GetSelectedStamp(selectedTool) != LetterStamp.None;
+            if (taskState.PostmarkApplied && PostmarkTexture != null)
             {
-                LetterStamp selectedStamp = GetSelectedStamp(selectedTool);
-                if (selectedStamp != LetterStamp.None)
-                    taskState.ToggleStamp(selectedStamp);
+                Matrix4x4 pm = GUI.matrix;
+                GUIUtility.RotateAroundPivot(-5f, postmarkArea.center);
+                GUI.DrawTexture(new Rect(postmarkArea.x + 6f * S, postmarkArea.y + 8f * S, postmarkArea.width - 12f * S, postmarkArea.height - 16f * S), PostmarkTexture, ScaleMode.ScaleToFit, true);
+                GUI.matrix = pm;
+            }
+            else if (taskState.PostmarkApplied)
+                DeadLetter.UI.PaperUI.StampRound(postmarkArea, "접수", "DEAD LETTER", red, 44f, -8f);
+            else
+            {
+                Color rc = new(0.75f, 0.2f, 0.18f, selectedTool == WorkTool.Postmark ? 1f : 0.75f);
+                DashedRect(postmarkArea, rc, S);
+                DeadLetter.UI.PaperUI.Text(new Rect(postmarkArea.x, postmarkArea.y + 26f * S, postmarkArea.width, 32f * S), "도장 날인 위치", serif, 22f, rc, TextAnchor.MiddleCenter);
+                DeadLetter.UI.PaperUI.Text(new Rect(postmarkArea.x, postmarkArea.y + 62f * S, postmarkArea.width, 20f * S), DeadLetter.UI.PaperUI.Spaced("SEAL HERE"), mono, 12f, rc, TextAnchor.MiddleCenter);
+            }
+            DashedRect(stampArea, new Color(0.25f, 0.22f, 0.18f, holdingStamp ? 0.95f : 0.6f), S);
+            DeadLetter.UI.PaperUI.Text(new Rect(stampArea.x, stampArea.yMax - 24f * S, stampArea.width, 20f * S), DeadLetter.UI.PaperUI.Spaced("STAMP"), mono, 12f, soft, TextAnchor.MiddleCenter);
+            // 붙인 우표 (여러 장이면 겹쳐서)
+            int n = 0;
+            foreach (StampKind k in Kinds)
+                if ((taskState.AttachedStamps & k.Stamp) != 0)
+                {
+                    Rect st = new(stampArea.x + (16f + n * 14f) * S, stampArea.y + (16f + n * 12f) * S, 130f * S, 130f * S);
+                    DrawStampArt(st, k, k.Name, 24f, (n % 2 == 0 ? 3f : -4f));
+                    n++;
+                }
+            GUI.matrix = m1;
+
+            Event e = Event.current;
+            if (e.type == EventType.MouseDown && e.button == 0)
+            {
+                if (stampArea.Contains(e.mousePosition) && holdingStamp)
+                {
+                    taskState.ToggleStamp(GetSelectedStamp(selectedTool));
+                    e.Use();
+                }
+                else if (postmarkArea.Contains(e.mousePosition) && selectedTool == WorkTool.Postmark)
+                {
+                    if (taskState.PostmarkApplied) taskState.RemovePostmark(); else taskState.ApplyPostmark();
+                    e.Use();
+                }
             }
 
-            if (GUI.Button(postmarkArea, GUIContent.none, GUIStyle.none) && selectedTool == WorkTool.Postmark)
-            {
-                if (taskState.PostmarkApplied)
-                    taskState.RemovePostmark();
-                else
-                    taskState.ApplyPostmark();
-            }
+            DrawToolBoard(DeadLetter.UI.PaperUI.R(1220, 110, 640, 880), S);
 
-            DrawAppliedMarks(stampArea, postmarkArea);
-            DrawToolPanel(new Rect(900f, 145f, 315f, 430f));
-
-            if (GUI.Button(new Rect(1055f, 620f, 160f, 48f), "닫기  [ESC]", buttonStyle))
-                CloseWorkspace();
+            // 키 안내
+            Color hint = new(0.75f, 0.72f, 0.66f, 1f);
+            DeadLetter.UI.PaperUI.KeyHint(DeadLetter.UI.PaperUI.R(100, 1000, 68, 36), "CLICK", "우표 붙이기", hint);
+            DeadLetter.UI.PaperUI.KeyHint(DeadLetter.UI.PaperUI.R(296, 1000, 50, 36), "ESC", "닫기", hint);
+            if (DeadLetter.UI.PaperUI.Click(DeadLetter.UI.PaperUI.R(296, 1000, 120, 36))) { CloseWorkspace(); return; }
+            DeadLetter.UI.PaperUI.Text(DeadLetter.UI.PaperUI.R(420, 1000, 400, 36), "우클릭  내려놓기", serifR, 16f, new Color(hint.r, hint.g, hint.b, 0.7f));
+            DeadLetter.UI.PaperScreens.Corner("06 - LETTER WORKBENCH");
 
             // 고른 우표/도장이 마우스 커서를 따라다님 (오른쪽 클릭으로 내려놓기)
             if (selectedTool != WorkTool.None)
             {
-                Event e = Event.current;
                 if (e.type == EventType.MouseDown && e.button == 1) { selectedTool = WorkTool.None; e.Use(); }
-                else DrawHeldTool(e.mousePosition);
+                else DrawHeldTool(e.mousePosition, S);
             }
-
-            GUI.matrix = previousMatrix;
         }
 
-        private void DrawToolPanel(Rect panel)
+        private string LetterNumber()
         {
-            DrawRect(panel, new Color(0.08f, 0.065f, 0.075f, 1f));
-            GUI.Label(new Rect(panel.x + 22f, panel.y + 20f, panel.width - 44f, 34f), "작업 도구", titleStyle);
-            const float buttonHeight = 34f;
-            const float gap = 4f;
-            float y = panel.y + 58f;
-            Rect fireButton = DrawToolButton(panel, ref y, "불 우표", WorkTool.FireStamp, buttonHeight, gap);
-            Rect waterButton = DrawToolButton(panel, ref y, "물 우표", WorkTool.WaterStamp, buttonHeight, gap);
-            Rect electricityButton = DrawToolButton(panel, ref y, "전기 우표", WorkTool.ElectricityStamp, buttonHeight, gap);
-            Rect impactButton = DrawToolButton(panel, ref y, "충격 우표", WorkTool.ShockStamp, buttonHeight, gap);
-            Rect medicineButton = DrawToolButton(panel, ref y, "약 우표", WorkTool.MedicineStamp, buttonHeight, gap);
-            Rect alcoholButton = DrawToolButton(panel, ref y, "술 우표", WorkTool.AlcoholStamp, buttonHeight, gap);
-            DrawToolButton(panel, ref y, "편지용 도장", WorkTool.Postmark, buttonHeight, gap);
+            int h = 0;
+            foreach (char c in taskState.LetterId ?? "") h = (h * 31 + c) & 0x7fffffff;
+            return (h % 9000 + 1000).ToString("0000");
+        }
 
-            DrawToolIcon(fireButton, fireStampTexture);
-            DrawToolIcon(waterButton, waterStampTexture);
-            DrawToolIcon(electricityButton, electricityStampTexture);
-            DrawToolIcon(impactButton, impactStampTexture);
-            DrawToolIcon(medicineButton, medicineStampTexture);
-            DrawToolIcon(alcoholButton, alcoholStampTexture);
+        private static void DashedRect(Rect r, Color c, float S)
+        {
+            float d = 8f * S, g = 6f * S, t = 2f * S;
+            for (float x = r.x; x < r.xMax; x += d + g)
+            {
+                float w = Mathf.Min(d, r.xMax - x);
+                DeadLetter.UI.PaperUI.Fill(new Rect(x, r.y, w, t), c);
+                DeadLetter.UI.PaperUI.Fill(new Rect(x, r.yMax - t, w, t), c);
+            }
+            for (float y = r.y; y < r.yMax; y += d + g)
+            {
+                float h = Mathf.Min(d, r.yMax - y);
+                DeadLetter.UI.PaperUI.Fill(new Rect(r.x, y, t, h), c);
+                DeadLetter.UI.PaperUI.Fill(new Rect(r.xMax - t, y, t, h), c);
+            }
+        }
 
-            GUI.Label(new Rect(panel.x + 24f, panel.y + 330f, panel.width - 48f, 24f), $"선택  {GetToolName(selectedTool)}  (우클릭: 내려놓기)", labelStyle);
-            string stampResult = taskState.HasOnlyRequiredStamps ? "우표 구성 완료" : $"필수  {GetStampList(taskState.RequiredStamps)}";
-            GUI.Label(new Rect(panel.x + 24f, panel.y + 354f, panel.width - 48f, 24f), stampResult, labelStyle);
-            GUI.Label(new Rect(panel.x + 24f, panel.y + 378f, panel.width - 48f, 24f), taskState.PostmarkApplied ? "도장 날인 완료" : "도장 미날인", labelStyle);
-            GUI.Label(new Rect(panel.x + 24f, panel.y + 402f, panel.width - 48f, 24f), "같은 우표를 다시 적용하면 제거", labelStyle);
+        /// <summary>기존 우표 그림 (UI/Stamps/*.png, 인스펙터에 연결된 것)</summary>
+        public Texture2D GetStampTexture(LetterStamp stamp) => stamp switch
+        {
+            LetterStamp.Fire => fireStampTexture,
+            LetterStamp.Water => waterStampTexture,
+            LetterStamp.Electricity => electricityStampTexture,
+            LetterStamp.Shock => impactStampTexture,
+            LetterStamp.Medicine => medicineStampTexture,
+            LetterStamp.Alcohol => alcoholStampTexture,
+            _ => null
+        };
+
+        private static LetterWorkstation anyInstance;
+        /// <summary>다른 화면(분류 전표 등)에서 기존 우표 그림을 쓰기 위함</summary>
+        public static Texture2D FindStampTexture(LetterStamp stamp)
+        {
+            if (anyInstance == null) anyInstance = FindAnyObjectByType<LetterWorkstation>(FindObjectsInactive.Include);
+            return anyInstance != null ? anyInstance.GetStampTexture(stamp) : null;
+        }
+
+        /// <summary>우표 한 장: 기존 그림이 있으면 그대로(그림자 포함), 없으면 그려서 대신함</summary>
+        private void DrawStampArt(Rect r, StampKind k, string label, float size, float angle)
+        {
+            Texture2D tex = GetStampTexture(k.Stamp);
+            if (tex == null) { DrawPerfStamp(r, k, label, size, angle); return; }
+            float S = DeadLetter.UI.PaperUI.S;
+            Matrix4x4 m = GUI.matrix;
+            if (angle != 0f) GUIUtility.RotateAroundPivot(angle, r.center);
+            Color prev = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.4f * prev.a);
+            GUI.DrawTexture(new Rect(r.x + 5f * S, r.y + 7f * S, r.width, r.height), tex, ScaleMode.ScaleToFit, true);
+            GUI.color = prev;
+            GUI.DrawTexture(r, tex, ScaleMode.ScaleToFit, true);
+            GUI.matrix = m;
+        }
+
+        /// <summary>톱니 테두리 우표 (기존 그림이 없을 때 대신 그림)</summary>
+        private static void DrawPerfStamp(Rect r, StampKind k, string label, float size, float angle)
+        {
+            float S = DeadLetter.UI.PaperUI.S;
+            Matrix4x4 m = GUI.matrix;
+            if (angle != 0f) GUIUtility.RotateAroundPivot(angle, r.center);
+            DeadLetter.UI.PaperUI.Fill(new Rect(r.x + 5f * S, r.y + 7f * S, r.width, r.height), new Color(0f, 0f, 0f, 0.35f));
+            DeadLetter.UI.PaperUI.Image(r, "perf_fill", new Color(0.93f, 0.9f, 0.83f, 1f));
+            float inset = r.width * 0.09f;
+            Rect inner = new(r.x + inset, r.y + inset, r.width - inset * 2f, r.height - inset * 2f);
+            DeadLetter.UI.PaperUI.Fill(inner, k.Color);
+            DeadLetter.UI.PaperUI.Worn(inner);
+            float icon = Mathf.Min(inner.width, inner.height) * 0.34f;
+            DeadLetter.UI.PaperUI.Image(new Rect(inner.center.x - icon * 0.5f, inner.y + inner.height * 0.2f, icon, icon), k.Icon, new Color(0.96f, 0.94f, 0.9f, 1f), 0f, ScaleMode.ScaleToFit);
+            DeadLetter.UI.PaperUI.Text(new Rect(inner.x, inner.y + inner.height * 0.6f, inner.width, inner.height * 0.28f), label, DeadLetter.UI.PaperUI.Serif, size, new Color(0.97f, 0.95f, 0.9f, 1f), TextAnchor.MiddleCenter);
+            GUI.matrix = m;
+        }
+
+        private void DrawToolBoard(Rect board, float S)
+        {
+            Color ink = DeadLetter.UI.PaperUI.Ink, soft = DeadLetter.UI.PaperUI.InkSoft, red = DeadLetter.UI.PaperUI.StampRed;
+            Color cream = new(0.92f, 0.88f, 0.8f, 1f);
+            DeadLetter.UI.PaperUI.Sheet(board, "wood", 0f, 16f);
+            DeadLetter.UI.PaperUI.Fill(board, new Color(0f, 0f, 0f, 0.25f));
+            Rect B(float lx, float ly, float w, float h) => new(board.x + lx * S, board.y + ly * S, w * S, h * S);
+            DeadLetter.UI.PaperUI.Text(B(34, 30, 400, 60), "작업 도구", DeadLetter.UI.PaperUI.Serif, 38f, cream);
+            DeadLetter.UI.PaperUI.Text(B(400, 50, 204, 30), DeadLetter.UI.PaperUI.Spaced("TOOLS"), DeadLetter.UI.PaperUI.MonoFont, 13f, new Color(cream.r, cream.g, cream.b, 0.7f), TextAnchor.MiddleRight);
+
+            float[] tilt = { -1f, 0.5f, 1.2f, 1.6f, -0.6f, 0.8f };
+            for (int i = 0; i < Kinds.Length; i++)
+            {
+                StampKind k = Kinds[i];
+                Rect tile = B(34 + (i % 3) * 198, 100 + (i / 3) * 186, 176, 172);
+                bool sel = selectedTool == k.Tool;
+                bool hover = DeadLetter.UI.PaperUI.Hover(tile);
+                Rect art = new(tile.x + 20f * S, tile.y, 136f * S, 136f * S);
+                if (sel || hover) art = new Rect(art.x - 5f * S, art.y - 7f * S, art.width + 10f * S, art.height + 10f * S);
+                DrawStampArt(art, k, k.Name + " 우표", 22f, tilt[i] + (sel ? -2f : 0f));
+                DeadLetter.UI.PaperUI.Text(new Rect(tile.x, tile.y + 140f * S, tile.width, 30f * S), k.Name + " 우표", DeadLetter.UI.PaperUI.Serif, 20f,
+                    sel ? new Color(1f, 0.62f, 0.45f, 1f) : cream, TextAnchor.MiddleCenter);
+                if (sel)
+                    DeadLetter.UI.PaperUI.StampBox(new Rect(tile.x - 12f * S, tile.y + 150f * S - 154f * S, 64f * S, 32f * S), "선택", red, 17f, -14f, null, null, 2.5f);
+                if (DeadLetter.UI.PaperUI.Click(tile))
+                    selectedTool = sel ? WorkTool.None : k.Tool;
+            }
+
+            // 편지용 도장
+            Rect rub = B(34, 486, 572, 110);
+            bool rsel = selectedTool == WorkTool.Postmark;
+            DeadLetter.UI.PaperUI.Fill(rub, new Color(0.1f, 0.07f, 0.05f, rsel ? 0.75f : 0.45f));
+            DeadLetter.UI.PaperUI.Frame(rub, rsel ? new Color(0.85f, 0.3f, 0.2f, 1f) : new Color(cream.r, cream.g, cream.b, 0.25f), rsel ? 3f : 1.5f);
+            if (PostmarkTexture != null)
+            {
+                Rect pmr = B(50, 510, 170, 60);
+                DeadLetter.UI.PaperUI.Fill(new Rect(pmr.x - 6f * S, pmr.y - 6f * S, pmr.width + 12f * S, pmr.height + 12f * S), new Color(0.93f, 0.9f, 0.83f, 0.9f));
+                GUI.DrawTexture(pmr, PostmarkTexture, ScaleMode.ScaleToFit, true);
+            }
+            else
+                DrawRubberStamp(B(56, 500, 66, 80), S);
+            DeadLetter.UI.PaperUI.Text(B(250, 506, 340, 44), "편지용 도장", DeadLetter.UI.PaperUI.Serif, 28f, cream);
+            DeadLetter.UI.PaperUI.Text(B(252, 552, 340, 24), DeadLetter.UI.PaperUI.Spaced("RUBBER STAMP") + "  ·  날인 위치에 클릭", DeadLetter.UI.PaperUI.SerifR, 14f, new Color(cream.r, cream.g, cream.b, 0.75f));
+            if (DeadLetter.UI.PaperUI.Click(rub)) selectedTool = rsel ? WorkTool.None : WorkTool.Postmark;
+
+            // 작업 상태 쪽지
+            Rect note = B(34, 620, 574, 236);
+            DeadLetter.UI.PaperUI.Sheet(note, "paper", 0.4f, 8f);
+            Rect N(float lx, float ly, float w, float h) => new(note.x + lx * S, note.y + ly * S, w * S, h * S);
+            DeadLetter.UI.PaperUI.Text(N(26, 18, 300, 22), DeadLetter.UI.PaperUI.Spaced("WORK STATUS"), DeadLetter.UI.PaperUI.MonoFont, 13f, soft);
+            DeadLetter.UI.PaperUI.Text(N(26, 52, 90, 40), "선택", DeadLetter.UI.PaperUI.Serif, 20f, ink);
+            DeadLetter.UI.PaperUI.Text(N(26, 106, 90, 40), "필수", DeadLetter.UI.PaperUI.Serif, 20f, ink);
+            DeadLetter.UI.PaperUI.Text(N(26, 156, 90, 40), "도장", DeadLetter.UI.PaperUI.Serif, 20f, ink);
+
+            // 선택
+            if (selectedTool == WorkTool.None)
+                DeadLetter.UI.PaperUI.Text(N(116, 52, 300, 40), "없음", DeadLetter.UI.PaperUI.SerifR, 20f, soft);
+            else
+            {
+                Color sc = selectedTool == WorkTool.Postmark ? red : Kinds[System.Array.FindIndex(Kinds, x => x.Tool == selectedTool)].Color;
+                string label = GetToolName(selectedTool);
+                float w = DeadLetter.UI.PaperUI.Measure(label, DeadLetter.UI.PaperUI.Serif, 20f).x / S + 30f;
+                DeadLetter.UI.PaperUI.Frame(N(116, 54, w, 38), sc, 2.5f);
+                DeadLetter.UI.PaperUI.Text(N(116, 54, w, 38), label, DeadLetter.UI.PaperUI.Serif, 20f, sc, TextAnchor.MiddleCenter);
+            }
+
+            // 필수: 붙였으면 초록+✓, 아직이면 빨강. 필요 없는 걸 붙였으면 회색 줄 그어서
+            float px = 116f;
+            foreach (StampKind k in Kinds)
+            {
+                bool need = (taskState.RequiredStamps & k.Stamp) != 0;
+                bool has = (taskState.AttachedStamps & k.Stamp) != 0;
+                if (!need && !has) continue;
+                string label = need && has ? k.Name + " ✓" : k.Name;
+                Color c = need ? (has ? DeadLetter.UI.PaperUI.OkGreen : red) : new Color(0.4f, 0.38f, 0.35f, 1f);
+                float w = DeadLetter.UI.PaperUI.Measure(label, DeadLetter.UI.PaperUI.Serif, 19f).x / S + 28f;
+                Rect r = N(px, 108, w, 38);
+                DeadLetter.UI.PaperUI.Frame(r, c, 2.5f);
+                DeadLetter.UI.PaperUI.Text(r, label, DeadLetter.UI.PaperUI.Serif, 19f, c, TextAnchor.MiddleCenter);
+                if (!need) DeadLetter.UI.PaperUI.Fill(new Rect(r.x + 6f * S, r.center.y, r.width - 12f * S, 2f * S), c);
+                px += w + 12f;
+            }
+            if (taskState.HasOnlyRequiredStamps)
+                DeadLetter.UI.PaperUI.Text(N(px + 4, 108, 160, 38), "완료", DeadLetter.UI.PaperUI.Serif, 19f, DeadLetter.UI.PaperUI.OkGreen);
+
+            DeadLetter.UI.PaperUI.Text(N(116, 154, 300, 42), taskState.PostmarkApplied ? "날인 완료" : "미날인", DeadLetter.UI.PaperUI.Serif, 22f,
+                taskState.PostmarkApplied ? DeadLetter.UI.PaperUI.OkGreen : red);
+            DeadLetter.UI.PaperUI.Text(N(26, 200, 520, 24), "* 같은 우표를 다시 붙이면 떼어집니다.", DeadLetter.UI.PaperUI.SerifR, 15f, soft);
+        }
+
+        private static void DrawRubberStamp(Rect r, float S)
+        {
+            Color wood = new(0.45f, 0.27f, 0.18f, 1f);
+            DeadLetter.UI.PaperUI.Image(new Rect(r.x + r.width * 0.12f, r.y, r.width * 0.76f, r.width * 0.76f), "circle", wood);
+            DeadLetter.UI.PaperUI.Fill(new Rect(r.x + r.width * 0.12f, r.y + r.width * 0.38f, r.width * 0.76f, r.height * 0.5f), wood);
+            DeadLetter.UI.PaperUI.Fill(new Rect(r.x, r.yMax - r.height * 0.2f, r.width, r.height * 0.16f), new Color(0.7f, 0.08f, 0.08f, 1f));
+        }
+
+        private void DrawHeldTool(Vector2 mouse, float S)
+        {
+            if (selectedTool == WorkTool.Postmark)
+            {
+                if (PostmarkTexture != null)
+                {
+                    Color pc = GUI.color;
+                    GUI.color = new Color(1f, 1f, 1f, 0.9f);
+                    GUI.DrawTexture(new Rect(mouse.x + 8f * S, mouse.y + 8f * S, 170f * S, 48f * S), PostmarkTexture, ScaleMode.ScaleToFit, true);
+                    GUI.color = pc;
+                }
+                else
+                    DrawRubberStamp(new Rect(mouse.x + 8f * S, mouse.y + 4f * S, 54f * S, 66f * S), S);
+                return;
+            }
+            int i = System.Array.FindIndex(Kinds, x => x.Tool == selectedTool);
+            if (i < 0) return;
+            Color prev = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.92f);
+            DrawStampArt(new Rect(mouse.x + 10f * S, mouse.y + 8f * S, 92f * S, 92f * S), Kinds[i], Kinds[i].Name, 17f, -6f);
+            GUI.color = prev;
         }
 
         private static Texture2D postmarkTexture;
         /// <summary>도장 날인 모양 (Resources/DeadLetter/Postmark_DeadLetter.png)</summary>
         private static Texture2D PostmarkTexture => postmarkTexture != null ? postmarkTexture : (postmarkTexture = Resources.Load<Texture2D>("DeadLetter/Postmark_DeadLetter"));
-
-        private void DrawHeldTool(Vector2 mouse)
-        {
-            Color prev = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, 0.9f);
-            Rect r = new Rect(mouse.x + 10f, mouse.y + 8f, 70f, 43f);
-            // 그림자
-            if (selectedTool != WorkTool.Postmark)
-                DrawRect(new Rect(r.x + 4f, r.y + 4f, r.width, r.height), new Color(0f, 0f, 0f, 0.35f));
-            switch (selectedTool)
-            {
-                case WorkTool.FireStamp: DrawStamp(r, fireStampTexture, new Color(0.52f, 0.12f, 0.055f, 1f), "불"); break;
-                case WorkTool.WaterStamp: DrawStamp(r, waterStampTexture, new Color(0.08f, 0.34f, 0.65f, 1f), "물"); break;
-                case WorkTool.ElectricityStamp: DrawStamp(r, electricityStampTexture, new Color(0.72f, 0.62f, 0.08f, 1f), "전기"); break;
-                case WorkTool.ShockStamp: DrawStamp(r, impactStampTexture, new Color(0.22f, 0.19f, 0.48f, 1f), "충격"); break;
-                case WorkTool.MedicineStamp: DrawStamp(r, medicineStampTexture, new Color(0.2f, 0.52f, 0.25f, 1f), "약"); break;
-                case WorkTool.AlcoholStamp: DrawStamp(r, alcoholStampTexture, new Color(0.5f, 0.23f, 0.48f, 1f), "술"); break;
-                case WorkTool.Postmark:
-                    if (PostmarkTexture != null)
-                        GUI.DrawTexture(new Rect(mouse.x + 8f, mouse.y + 8f, 130f, 40f), PostmarkTexture, ScaleMode.ScaleToFit, true);
-                    else
-                    {
-                        DrawRect(new Rect(mouse.x + 30f, mouse.y + 4f, 22f, 26f), new Color(0.35f, 0.2f, 0.12f, 1f));
-                        DrawRect(new Rect(mouse.x + 14f, mouse.y + 30f, 54f, 18f), new Color(0.55f, 0.1f, 0.08f, 1f));
-                    }
-                    break;
-            }
-            GUI.color = prev;
-        }
-
-        private Rect DrawToolButton(Rect panel, ref float y, string label, WorkTool tool, float height, float gap)
-        {
-            Rect rect = new Rect(panel.x + 24f, y, panel.width - 48f, height);
-            // 고른 도구는 테두리로 표시
-            if (selectedTool == tool)
-            {
-                Color sel = new Color(1f, 0.55f, 0.15f, 1f);
-                DrawRect(new Rect(rect.x - 3f, rect.y - 3f, rect.width + 6f, 3f), sel);
-                DrawRect(new Rect(rect.x - 3f, rect.yMax, rect.width + 6f, 3f), sel);
-                DrawRect(new Rect(rect.x - 3f, rect.y, 3f, rect.height), sel);
-                DrawRect(new Rect(rect.xMax, rect.y, 3f, rect.height), sel);
-            }
-            if (GUI.Button(rect, label, buttonStyle))
-                selectedTool = tool;
-            y += height + gap;
-            return rect;
-        }
-
-        private void DrawAppliedMarks(Rect stampArea, Rect postmarkArea)
-        {
-            int stampIndex = 0;
-            DrawAppliedStamp(stampArea, LetterStamp.Fire, fireStampTexture, new Color(0.52f, 0.12f, 0.055f, 1f), "불", ref stampIndex);
-            DrawAppliedStamp(stampArea, LetterStamp.Water, waterStampTexture, new Color(0.08f, 0.34f, 0.65f, 1f), "물", ref stampIndex);
-            DrawAppliedStamp(stampArea, LetterStamp.Electricity, electricityStampTexture, new Color(0.72f, 0.62f, 0.08f, 1f), "전기", ref stampIndex);
-            DrawAppliedStamp(stampArea, LetterStamp.Shock, impactStampTexture, new Color(0.22f, 0.19f, 0.48f, 1f), "충격", ref stampIndex);
-            DrawAppliedStamp(stampArea, LetterStamp.Medicine, medicineStampTexture, new Color(0.2f, 0.52f, 0.25f, 1f), "약", ref stampIndex);
-            DrawAppliedStamp(stampArea, LetterStamp.Alcohol, alcoholStampTexture, new Color(0.5f, 0.23f, 0.48f, 1f), "술", ref stampIndex);
-
-            if (taskState.PostmarkApplied)
-            {
-                Texture2D pm = PostmarkTexture;
-                if (pm != null)
-                    GUI.DrawTexture(new Rect(postmarkArea.x + 8f, postmarkArea.y + 8f, postmarkArea.width - 16f, postmarkArea.height - 16f), pm, ScaleMode.ScaleToFit, true);
-                else
-                {
-                    DrawRect(new Rect(postmarkArea.x + 24f, postmarkArea.y + 24f, postmarkArea.width - 48f, 5f), new Color(0.22f, 0.07f, 0.07f, 1f));
-                    DrawRect(new Rect(postmarkArea.x + 24f, postmarkArea.y + 52f, postmarkArea.width - 48f, 5f), new Color(0.22f, 0.07f, 0.07f, 1f));
-                    GUI.Label(new Rect(postmarkArea.x, postmarkArea.y + 62f, postmarkArea.width, 28f), "접수 완료", centerStyle);
-                }
-            }
-        }
-
-        private void DrawAppliedStamp(Rect area, LetterStamp stamp, Texture2D texture, Color color, string label, ref int index)
-        {
-            if ((taskState.AttachedStamps & stamp) == 0)
-                return;
-
-            int column = index % 3;
-            int row = index / 3;
-            Rect mark = new Rect(area.x + 8f + column * 76f, area.y + 8f + row * 49f, 70f, 43f);
-            DrawStamp(mark, texture, color, label);
-            index++;
-        }
-
-        private static void DrawToolIcon(Rect button, Texture2D texture)
-        {
-            if (texture != null)
-                GUI.DrawTexture(new Rect(button.x + 7f, button.y + 4f, 26f, 26f), texture, ScaleMode.ScaleToFit, true);
-        }
-
-        private void DrawStamp(Rect rect, Texture2D texture, Color fallbackColor, string fallbackText)
-        {
-            if (texture != null)
-                GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit, true);
-            else
-            {
-                DrawRect(rect, fallbackColor);
-                GUI.Label(rect, fallbackText, centerStyle);
-            }
-        }
 
         private static string GetToolName(WorkTool tool)
         {
@@ -276,7 +430,7 @@ namespace DeadLetter.Mail
                 WorkTool.ShockStamp => "충격 우표",
                 WorkTool.MedicineStamp => "약 우표",
                 WorkTool.AlcoholStamp => "술 우표",
-                WorkTool.Postmark => "접수 도장",
+                WorkTool.Postmark => "편지용 도장",
                 _ => "없음"
             };
         }
@@ -336,35 +490,6 @@ namespace DeadLetter.Mail
                 lockedController.SetInputEnabled(true);
             lockedInteractor = null;
             lockedController = null;
-        }
-
-        private void EnsureStyles()
-        {
-            if (titleStyle != null)
-                return;
-
-            titleStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = KoreanGuiFont.Get(),
-                fontSize = 26,
-                fontStyle = FontStyle.Bold,
-                normal = { textColor = new Color(0.94f, 0.89f, 0.76f, 1f) }
-            };
-            labelStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = KoreanGuiFont.Get(),
-                fontSize = 16,
-                fontStyle = FontStyle.Bold,
-                normal = { textColor = new Color(0.9f, 0.84f, 0.73f, 1f) }
-            };
-            centerStyle = new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleCenter };
-            buttonStyle = new GUIStyle(GUI.skin.button)
-            {
-                font = KoreanGuiFont.Get(),
-                fontSize = 16,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
         }
 
         private static void DrawRect(Rect rect, Color color)
