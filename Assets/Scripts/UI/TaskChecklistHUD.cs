@@ -19,7 +19,7 @@ namespace DeadLetter.UI
         private LetterTaskState taskState;
         private DayCycleManager dayCycle;
         private LetterTutorialHUD tutorial;
-        private bool rulesOpen;
+        private bool noteExpanded;   // 메모지 아랫부분(지금 할 일·단계) 펼침 — TAB
         private readonly List<(string text, bool done, bool next)> lines = new();
 
         public void Init(GameObject taskPanel, LetterTaskState state, DayCycleManager manager)
@@ -31,13 +31,17 @@ namespace DeadLetter.UI
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.tabKey.wasPressedThisFrame && !Day2ClassificationSlip.AnyOpen)
-                rulesOpen = !rulesOpen;
-            if (Day2ClassificationSlip.AnyOpen) rulesOpen = false;
+            if (keyboard != null && keyboard.tabKey.wasPressedThisFrame && !Day2ClassificationSlip.AnyOpen &&
+                !InGamePauseMenu.IsOpen && Cursor.lockState == CursorLockMode.Locked)
+                noteExpanded = !noteExpanded;
             if (taskState != null) ShiftClock.Track(taskState.CurrentDay);
-            bool endless = DeadLetter.Atmosphere.HorrorEvents.EndlessHorrorActive;
-            glitchLevel = Mathf.MoveTowards(glitchLevel, endless ? 1f : 0f, Time.unscaledDeltaTime * (endless ? 0.6f : 1.5f));
+            // 끝없는 복도에 '완전히' 들어간 뒤에만 깨짐 + 어두워짐 (전조 단계에서는 그대로)
+            bool endless = DeadLetter.Atmosphere.HorrorEvents.EndlessFullyActive;
+            glitchLevel = endless ? Mathf.MoveTowards(glitchLevel, 1f, Time.unscaledDeltaTime * 3f)
+                                  : Mathf.MoveTowards(glitchLevel, 0f, Time.unscaledDeltaTime * 1.5f);
+            darkLevel = Mathf.MoveTowards(darkLevel, endless ? 1f : 0f, Time.unscaledDeltaTime * (endless ? 1.2f : 0.8f));
             PaperNotice.GlitchLevel = glitchLevel;
+            PaperNotice.Brightness = Brightness;
         }
 
         private void OnGUI()
@@ -59,9 +63,12 @@ namespace DeadLetter.UI
             BuildLines();
 
             float g = Glitch;
+            float b = Brightness;
             if (g <= 0.01f)
             {
+                PaperUI.Tint = new Color(b, b, b, 1f);
                 DrawBody(S, false);
+                PaperUI.Tint = Color.white;
                 return;
             }
 
@@ -78,15 +85,15 @@ namespace DeadLetter.UI
             // 색 갈라짐 (빨강·청록 잔상)
             PaperUI.Scramble = g * (burst ? 0.45f : 0.12f);
             GUI.matrix = Matrix4x4.Translate(new Vector3(jx + split, jy, 0f)) * baseM;
-            PaperUI.Tint = new Color(1f, 0.15f, 0.15f, 0.45f * g);
+            PaperUI.Tint = new Color(b, 0.15f * b, 0.15f * b, 0.45f * g);
             DrawBody(S, true);
             GUI.matrix = Matrix4x4.Translate(new Vector3(jx - split, jy, 0f)) * baseM;
-            PaperUI.Tint = new Color(0.1f, 0.95f, 1f, 0.4f * g);
+            PaperUI.Tint = new Color(0.1f * b, 0.95f * b, b, 0.4f * g);
             DrawBody(S, true);
 
             // 본체 (가끔 깜빡이며 사라짐)
             GUI.matrix = Matrix4x4.Translate(new Vector3(jx, jy, 0f)) * baseM;
-            PaperUI.Tint = new Color(1f, 1f, 1f, R01() < 0.08f * g ? 0.15f : 1f);
+            PaperUI.Tint = new Color(b, b, b, R01() < 0.08f * g ? 0.15f : 1f);
             DrawBody(S, true);
             GUI.matrix = baseM;
             PaperUI.Tint = Color.white;
@@ -110,6 +117,9 @@ namespace DeadLetter.UI
         /// <summary>무한 복도 동안 0→1 로 올라가는 UI 깨짐 세기</summary>
         private float glitchLevel;
         private float Glitch => glitchLevel;
+        /// <summary>끝없는 복도에서 UI도 같이 어두워짐 (1 = 평소, 0.3 = 가장 어두움)</summary>
+        private float darkLevel;
+        private float Brightness => Mathf.Lerp(1f, 0.3f, darkLevel);
 
         private void DrawBody(float S, bool glitched)
         {
@@ -128,12 +138,9 @@ namespace DeadLetter.UI
             if (!Day2ClassificationSlip.AnyOpen)   // 분류 전표가 떠 있으면 전표 쪽 키 안내만 보이게
             {
                 Color hint = new(0.85f, 0.82f, 0.76f, 0.9f);
-                PaperUI.KeyHint(PaperUI.BL(48, 92, 50, 36), "TAB", rulesOpen ? "닫기" : "수칙", hint);
+                PaperUI.KeyHint(PaperUI.BL(48, 92, 50, 36), "TAB", noteExpanded ? "업무 접기" : "업무 펼치기", hint);
                 PaperUI.KeyHint(PaperUI.BL(48, 44, 50, 36), "ESC", "정지", hint);
             }
-
-            if (rulesOpen && !Day2ClassificationSlip.AnyOpen)
-                PaperScreens.RulesCard(PaperUI.BL(130, 150, 560, 560), false);
         }
 
         private int waitingCount;
@@ -169,7 +176,9 @@ namespace DeadLetter.UI
             float oneLine = PaperUI.Measure("<b>" + now + "</b>", PaperUI.Serif, nowSize).x;
             if (oneLine > nowW) nowSize = Mathf.Max(17f, nowSize * nowW / oneLine);
             float nowH = PaperUI.MeasureHeight(now, PaperUI.Serif, nowSize, nowW, FontStyle.Bold) / S + 4f;
-            float h = 66f + titleH + 12f + 26f + nowH + 14f + (rows > 0 ? 30f + rows * 32f : 0f) + (waitingCount > 0 ? 34f : 0f) + 18f;
+            float h = noteExpanded
+                ? 66f + titleH + 12f + 26f + nowH + 14f + (rows > 0 ? 30f + rows * 32f : 0f) + (waitingCount > 0 ? 34f : 0f) + 18f + 26f
+                : 66f + titleH + 8f + 30f;   // 접힘: 업무 이름까지만
             Rect note = PaperUI.TR(46, 36, W, h);
             NoteBottomRef = 36f + h;
             Matrix4x4 m = GUI.matrix;
@@ -183,6 +192,15 @@ namespace DeadLetter.UI
             float cy = 60f;
             PaperUI.Text(L(28, cy, textW, titleH), title, PaperUI.Serif, 25f, PaperUI.Ink, TextAnchor.UpperLeft, 0f, true);
             cy += titleH + 12f;
+
+            if (!noteExpanded)
+            {
+                PaperUI.Fill(L(30, cy - 6, W - 60f, 1.2f), new Color(0.3f, 0.27f, 0.2f, 0.35f));
+                PaperUI.Text(L(30, cy - 2, W - 60f, 24), "▼ TAB  펼치기", PaperUI.SerifR, 14f, PaperUI.InkSoft, TextAnchor.MiddleRight);
+                GUI.matrix = m;
+                PaperUI.Image(new Rect(note.x + note.width * 0.5f - 18f * S, note.y - 14f * S, 34f * S, 34f * S), "pin", Color.white);
+                return;
+            }
 
             // 지금 할 일 (빨간 테두리 칸)
             Rect nowBox = L(22, cy, W - 44f, 26f + nowH + 8f);
@@ -215,7 +233,9 @@ namespace DeadLetter.UI
             {
                 PaperUI.Fill(L(30, cy + 6, W - 60f, 1.2f), new Color(0.3f, 0.27f, 0.2f, 0.4f));
                 PaperUI.Text(L(30, cy + 8, W - 60f, 26), $"대기 중인 민원  {waitingCount}건", PaperUI.SerifR, 15f, PaperUI.InkSoft);
+                cy += 34f;
             }
+            PaperUI.Text(L(30, cy + 4, W - 60f, 22), "▲ TAB  접기", PaperUI.SerifR, 14f, PaperUI.InkSoft, TextAnchor.MiddleRight);
             GUI.matrix = m;
             PaperUI.Image(new Rect(note.x + note.width * 0.5f - 18f * S, note.y - 14f * S, 34f * S, 34f * S), "pin", Color.white);
         }

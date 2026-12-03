@@ -112,7 +112,8 @@ namespace DeadLetter.Mail
             if (on != presentLook)
             {
                 presentLook = on;
-                transform.localScale = on ? baseScale * 1.4f : baseScale;
+                // 손에 들 때는 사람 손에 맞는 실제 크기로 맞춤 (예전 1.4배 확대는 너무 커서 손님 몸과 겹침)
+                transform.localScale = on ? baseScale * CarryScaleFactor() : baseScale;
             }
             bool shine = on && IsVisible() && CanAcquire();
             if (shine && glint == null)
@@ -141,6 +142,97 @@ namespace DeadLetter.Mail
             UnsubscribeFromStateChanges();
 
             RestoreCounterPose();
+        }
+
+        /// <summary>손님이 들었을 때 물품의 가장 긴 변 (m) — 사람 손 크기 기준</summary>
+        private static float CarrySize(Day2ItemType type) => type switch
+        {
+            Day2ItemType.Cigarettes => 0.09f,
+            Day2ItemType.Lighter => 0.07f,
+            Day2ItemType.HangoverRemedy => 0.12f,
+            Day2ItemType.BulliedUniform => 0.36f,
+            Day2ItemType.SafetyHelmet => 0.27f,
+            Day2ItemType.InsulatedGloves => 0.24f,
+            Day2ItemType.DriverLicense => 0.086f,
+            Day2ItemType.Soap => 0.09f,
+            Day2ItemType.Bandage => 0.08f,
+            Day2ItemType.Soju => 0.23f,
+            Day2ItemType.DriedSnack => 0.2f,
+            Day2ItemType.UnknownCargo => 0.34f,
+            _ => 0.15f
+        };
+
+        private float carryFactor = -1f;
+        private float CarryScaleFactor()
+        {
+            if (carryFactor > 0f) return carryFactor;
+            renderers ??= GetComponentsInChildren<Renderer>(true);
+            Vector3 saved = transform.localScale;
+            transform.localScale = baseScale;
+            bool any = false; Bounds b = default;
+            foreach (Renderer r in renderers)
+            {
+                if (r == null || r is ParticleSystemRenderer) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            transform.localScale = saved;
+            float longest = any ? Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)) : 0f;
+            carryFactor = longest > 0.001f ? Mathf.Clamp(CarrySize(itemType) / longest, 0.15f, 2.5f) : 1f;
+            return carryFactor;
+        }
+
+        /// <summary>들고 있는 물품의 반폭 (나란히 들 때 겹치지 않게)</summary>
+        private float CarryHalfWidth => CarrySize(itemType) * 0.5f;
+
+        /// <summary>손님 가슴에서 물품까지 사이에 벽이 있으면 벽 앞(손님 쪽)으로 당김 — 벽 관통 방지 (창구 유리는 구멍으로 건네므로 제외)</summary>
+        private void KeepOutOfWalls()
+        {
+            if (customer == null) return;
+            Vector3 chest = customer.transform.position + Vector3.up * 1.15f;
+            Vector3 to = transform.position - chest;
+            float dist = to.magnitude;
+            if (dist < 0.05f) return;
+            Vector3 dir = to / dist;
+            float margin = CarryHalfWidth + 0.03f;
+            RaycastHit[] hits = Physics.SphereCastAll(chest, 0.04f, dir, dist + margin, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+            foreach (RaycastHit h in hits)
+            {
+                Transform t = h.collider.transform;
+                if (t.IsChildOf(transform) || t.IsChildOf(customer.transform) || h.collider is CharacterController) continue;
+                if (h.collider.GetComponentInParent<Day2WorldItem>() != null) continue;
+                if (t.root.name.Contains("Glass")) continue;
+                if (h.distance <= 0f || Mathf.Abs(h.normal.y) > 0.6f) continue;   // 책상 윗면 같은 바닥면은 벽이 아님
+                float keep = Mathf.Max(0.05f, h.distance - margin);
+                if (keep < dist) transform.position = chest + dir * keep;
+                break;
+            }
+        }
+
+        /// <summary>물품 바닥이 책상 등 아래 물체 속으로 파고들지 않게 위로 올림</summary>
+        private void KeepAboveSurface()
+        {
+            renderers ??= GetComponentsInChildren<Renderer>(true);
+            bool any = false; Bounds b = default;
+            foreach (Renderer r in renderers)
+            {
+                if (r == null) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            if (!any) return;
+            Vector3 from = new(b.center.x, b.max.y + 0.3f, b.center.z);
+            RaycastHit[] hits = Physics.RaycastAll(from, Vector3.down, b.size.y + 0.6f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+            foreach (RaycastHit h in hits)
+            {
+                if (h.collider.transform.IsChildOf(transform)) continue;
+                if (customer != null && h.collider.transform.IsChildOf(customer.transform)) continue;
+                if (h.collider.GetComponentInParent<Day2WorldItem>() != null) continue;
+                if (h.collider.transform.root.name.Contains("Glass")) continue;
+                float lift = h.point.y + 0.004f - b.min.y;
+                if (lift > 0f && lift < 0.4f) transform.position += Vector3.up * lift;
+                break;
+            }
         }
 
         private void OnDestroy()
@@ -288,6 +380,45 @@ namespace DeadLetter.Mail
 
             transform.localPosition = counterLocalPosition;
             transform.localRotation = counterLocalRotation;
+            SpreadOnCounter();
+        }
+
+        /// <summary>같은 자리에 놓이는 물품끼리 겹치지 않게 옆으로 나란히 놓음</summary>
+        private void SpreadOnCounter()
+        {
+            if (source != Day2ItemSource.Counter || !Application.isPlaying) return;
+            if (allItems == null || System.Array.Exists(allItems, x => x == null))
+                allItems = FindObjectsByType<Day2WorldItem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            Vector3 mine = CounterWorldPosition;
+            var group = new System.Collections.Generic.List<Day2WorldItem>();
+            foreach (Day2WorldItem other in allItems)
+            {
+                if (other == null || other.source != Day2ItemSource.Counter) continue;
+                if (!string.Equals(other.requestId, requestId, System.StringComparison.Ordinal)) continue;
+                if ((other.CounterWorldPosition - mine).sqrMagnitude > 0.15f * 0.15f) continue;
+                group.Add(other);
+            }
+            if (group.Count <= 1) return;
+            group.Sort((a, b) => string.CompareOrdinal(a.instanceId, b.instanceId));
+            int index = group.IndexOf(this);
+            Vector3 right = counterParent != null ? counterParent.right : Vector3.right;
+            right.y = 0f;
+            if (right.sqrMagnitude < 0.01f) right = Vector3.right;
+            transform.position += right.normalized * ((index - (group.Count - 1) * 0.5f) * 0.17f);
+        }
+
+        /// <summary>같은 손에 같이 쥔 짝 물품의 반폭</summary>
+        private float HeldPartnerHalfWidth()
+        {
+            Day2ItemType partner = itemType switch
+            {
+                Day2ItemType.Cigarettes => Day2ItemType.Lighter,
+                Day2ItemType.Lighter => Day2ItemType.Cigarettes,
+                Day2ItemType.Soap => Day2ItemType.Bandage,
+                Day2ItemType.Bandage => Day2ItemType.Soap,
+                _ => itemType
+            };
+            return partner == itemType ? 0f : CarrySize(partner) * 0.5f;
         }
 
         private void FollowCustomerHands()
@@ -304,12 +435,14 @@ namespace DeadLetter.Mail
                 if (anim != null && anim.ProceduralPose && w > 0.3f)
                 {
                     // 왼손에 두 개를 쥐면 살짝 옆으로 나눠 놓음
+                    // 왼손에 두 개를 쥐면 서로 겹치지 않게 실제 크기만큼 옆으로 나눠 놓음
+                    float spread = HeldPartnerHalfWidth() + CarryHalfWidth + 0.015f;
                     float side = itemType switch
                     {
-                        Day2ItemType.Cigarettes => -0.035f,
-                        Day2ItemType.Lighter => 0.035f,
-                        Day2ItemType.Soap => -0.035f,
-                        Day2ItemType.Bandage => 0.035f,
+                        Day2ItemType.Cigarettes => -spread * 0.5f,
+                        Day2ItemType.Lighter => spread * 0.5f,
+                        Day2ItemType.Soap => -spread * 0.5f,
+                        Day2ItemType.Bandage => spread * 0.5f,
                         _ => 0f
                     };
                     SetPresentLook(true);
@@ -317,6 +450,8 @@ namespace DeadLetter.Mail
                     Vector3 hold = (big ? anim.HoldPoint : anim.LeftItemPoint) + anim.BodyRight * side + anim.BodyForward * 0.06f;
                     hold.y += 0.5f * Mathf.Abs(transform.lossyScale.y); // 물품 모델 바닥이 손바닥 위에 오게
                     transform.SetPositionAndRotation(hold, Quaternion.LookRotation(anim.BodyForward, Vector3.up));
+                    KeepAboveSurface();
+                    KeepOutOfWalls();
                     return;
                 }
             }
@@ -338,6 +473,8 @@ namespace DeadLetter.Mail
             transform.SetPositionAndRotation(
                 customer.transform.TransformPoint(carryOffset + new Vector3(0f, 0.04f, -0.06f)),
                 customer.transform.rotation);
+            KeepAboveSurface();
+            KeepOutOfWalls();
         }
     }
 }

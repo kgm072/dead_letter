@@ -190,11 +190,13 @@ namespace DeadLetter.Mail
                 if (stampArea.Contains(e.mousePosition) && holdingStamp)
                 {
                     taskState.ToggleStamp(GetSelectedStamp(selectedTool));
+                    selectedTool = WorkTool.None;   // 붙이고 나면 손에서 내려놓음 (커서에 계속 따라다니지 않게)
                     e.Use();
                 }
                 else if (postmarkArea.Contains(e.mousePosition) && selectedTool == WorkTool.Postmark)
                 {
                     if (taskState.PostmarkApplied) taskState.RemovePostmark(); else taskState.ApplyPostmark();
+                    selectedTool = WorkTool.None;   // 날인하면 도장을 내려놓음
                     e.Use();
                 }
             }
@@ -481,6 +483,7 @@ namespace DeadLetter.Mail
         private void CloseWorkspace()
         {
             workspaceOpen = false;
+            selectedTool = WorkTool.None;
             if (taskState != null)
                 taskState.SetWorkstationViewOpen(false);
             selectedTool = WorkTool.None;

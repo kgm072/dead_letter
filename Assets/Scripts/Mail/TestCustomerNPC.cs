@@ -298,7 +298,11 @@ namespace DeadLetter.Mail
                 FaceDirection(direction, false);
 
             transform.position = Vector3.MoveTowards(transform.position, targetPosition, moveSpeed * Time.deltaTime);
-            if (Vector3.Distance(transform.position, targetPosition) > 0.04f)
+            bool pushed = PushOutOfWalls();
+            if (pushed) pushedUntil = Time.time + 0.6f;
+            float remain = Vector3.Distance(transform.position, targetPosition);
+            // 벽에 밀려서 정확히 못 닿는 지점이면 가까이(35cm) 왔을 때 도착으로 침
+            if (remain > 0.04f && !(Time.time < pushedUntil && remain < 0.35f))
                 return;
 
             if (state == CustomerState.Approaching)
@@ -325,6 +329,50 @@ namespace DeadLetter.Mail
             DayCycleManager manager = dayCycle;
             HideUntilNextCustomer();
             manager?.NotifyCustomerDeparted();
+        }
+
+        // ── 벽 관통 방지: 몸통 크기 캡슐로 벽·고정 물체와 겹치면 옆으로 밀어냄 ──
+        private CapsuleCollider bodyProbe;
+        private float pushedUntil;
+        private readonly Collider[] overlapBuffer = new Collider[24];
+
+        private bool PushOutOfWalls()
+        {
+            if (bodyProbe == null)
+            {
+                var g = new GameObject("Wall Probe (body)");
+                g.transform.SetParent(transform, false);
+                bodyProbe = g.AddComponent<CapsuleCollider>();
+                bodyProbe.isTrigger = true;           // 다른 것과 부딪히지는 않고 겹침 계산에만 씀
+                bodyProbe.radius = 0.22f;
+                bodyProbe.height = 1.25f;
+                bodyProbe.direction = 1;
+                bodyProbe.center = new Vector3(0f, 0.98f, 0f);   // 발바닥(0) ~ 1.6m, 바닥·문턱은 안 닿게
+            }
+            Vector3 c = transform.TransformPoint(bodyProbe.center);
+            float half = bodyProbe.height * 0.5f - bodyProbe.radius;
+            int n = Physics.OverlapCapsuleNonAlloc(c + Vector3.up * half, c - Vector3.up * half, bodyProbe.radius,
+                                                   overlapBuffer, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            Vector3 total = Vector3.zero;
+            for (int i = 0; i < n; i++)
+            {
+                Collider other = overlapBuffer[i];
+                if (other == null || other == bodyProbe || other.transform.IsChildOf(transform)) continue;
+                if (other is CharacterController) continue;
+                if (other.GetComponentInParent<DeadLetter.Interaction.HingedDoor>() != null) continue;   // 지나가는 문은 무시
+                if (other.GetComponentInParent<Day2WorldItem>() != null) continue;
+                if (other.attachedRigidbody != null && !other.attachedRigidbody.isKinematic) continue;
+                if (Physics.ComputePenetration(bodyProbe, bodyProbe.transform.position, bodyProbe.transform.rotation,
+                                               other, other.transform.position, other.transform.rotation, out Vector3 dir, out float dist))
+                {
+                    dir.y = 0f;
+                    if (dir.sqrMagnitude > 0.0001f) total += dir.normalized * dist;
+                }
+            }
+            if (total.sqrMagnitude < 0.000004f) return false;
+            if (total.magnitude > 0.35f) total = total.normalized * 0.35f;
+            transform.position += total;
+            return true;
         }
 
         private void FaceWaitingTarget()

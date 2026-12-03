@@ -63,6 +63,8 @@ namespace DeadLetter.Interaction
             // 좌우 벽·천장까지 거리 (보이지 않는 벽 충돌 포함)
             float left = WallDistance(mid, -side, d.extents.magnitude + 0.5f);
             float right = WallDistance(mid, side, d.extents.magnitude + 0.5f);
+            // 눈에 보이는 방 벽(창구 모델)까지 거리 — 충돌 벽보다 멀리 있으면 가벽을 거기까지 늘려야 틈이 안 생김
+            float visLeft = VisualWallDistance(mid, -side), visRight = VisualWallDistance(mid, side);
             float ceil = Physics.Raycast(new Vector3(mid.x, floorY + 0.5f, mid.z), Vector3.up, out RaycastHit up, 8f,
                                          Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && !IsGlass(up.collider)
                 ? up.point.y : floorY + 3f;
@@ -78,16 +80,49 @@ namespace DeadLetter.Interaction
             box.size = new Vector3(width, height, 0.12f);
             root.AddComponent<GlassInteractionPassthrough>();
 
-            var pane = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            pane.name = "Glass Pane";
-            Object.Destroy(pane.GetComponent<Collider>());
-            pane.layer = 0;
+            // 책상 위에 붙은 반타원 구멍 (은행 창구처럼 물품을 주고받는 틈)
+            float holeX = Vector3.Dot(d.center - center, side);                   // 책상 가운데
+            float deskHalf = Mathf.Abs(Vector3.Dot(d.extents, new Vector3(Mathf.Abs(side.x), 0f, Mathf.Abs(side.z))));
+            // 책상 윗면: 유리 바로 안쪽(직원 쪽)에서 아래로 쏴서 실제 책상 판을 찾음 (책상 모델 범위 맨 위는 칸막이 등이 섞여 너무 높음)
+            float deskTopY = FindDeskTop(center + side * holeX - axis * 0.18f, floorY, d, desk);
+            float deskTop = deskTopY - center.y;                                  // 유리 기준 책상 윗면 높이
+            float holeA = Mathf.Clamp(deskHalf * 0.8f, 0.3f, 0.45f);               // 반폭 (더 크게)
+            float holeB;                                                           // 완벽한 반원: 높이 = 반지름
+
+            // 유리는 책상 폭만, 그 좌우는 창구 벽과 같은 천 무늬 가벽으로 막음
+            float glassW = Mathf.Min(width, deskHalf * 2f + 0.12f);
+            float glassX = Mathf.Clamp(holeX, -width * 0.5f + glassW * 0.5f, width * 0.5f - glassW * 0.5f);
+            holeA = Mathf.Max(0.15f, Mathf.Min(holeA, glassW * 0.5f - 0.06f));   // 구멍이 유리보다 넓어지지 않게
+            holeB = holeA;                                                         // 반원 (가로 반폭 = 높이)
+            // 가벽 끝은 보이는 벽 속까지 확 늘림 (못 재면 35cm 더)
+            float extL = (visLeft > 0f ? Mathf.Max(0f, visLeft - left) : 0.25f) + 0.12f;
+            float extR = (visRight > 0f ? Mathf.Max(0f, visRight - right) : 0.25f) + 0.12f;
+            AddPartition(root.transform, -width * 0.5f - extL, glassX - glassW * 0.5f, height);
+            AddPartition(root.transform, glassX + glassW * 0.5f, width * 0.5f + extR, height);
+
+            var pane = new GameObject("Glass Pane") { layer = 0 };
             pane.transform.SetParent(root.transform, false);
-            pane.transform.localScale = new Vector3(width, height, 1f);
-            var pr = pane.GetComponent<MeshRenderer>();
+            pane.transform.localPosition = new Vector3(glassX, 0f, 0f);
+            pane.AddComponent<MeshFilter>().sharedMesh = GlassMeshWithHole(glassW, height, holeX - glassX, deskTop, holeA, holeB);
+            var pr = pane.AddComponent<MeshRenderer>();
             pr.sharedMaterial = GlassMaterial();
             pr.shadowCastingMode = ShadowCastingMode.Off;
             pr.receiveShadows = false;
+
+            // 구멍 테두리(금속) + 유리 아래를 지나가는 얕은 받침
+            var rim = new GameObject("Glass Hole Rim") { layer = 0 };
+            rim.transform.SetParent(root.transform, false);
+            rim.AddComponent<MeshFilter>().sharedMesh = RimMesh(holeX, deskTop, holeA, holeB, 0.022f);
+            var rr = rim.AddComponent<MeshRenderer>();
+            rr.sharedMaterial = MetalMaterial();
+            rr.shadowCastingMode = ShadowCastingMode.Off;
+            var tray = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            tray.name = "Glass Hole Tray";
+            Object.Destroy(tray.GetComponent<Collider>());
+            tray.transform.SetParent(root.transform, false);
+            tray.transform.localPosition = new Vector3(holeX, deskTop + 0.004f, 0f);
+            tray.transform.localScale = new Vector3(holeA * 2f + 0.04f, 0.008f, 0.32f);
+            tray.GetComponent<MeshRenderer>().sharedMaterial = MetalMaterial();
 
             Debug.Log($"[CounterGlass] 창구 유리 생성: 가운데 ({center.x:F2}, {center.y:F2}, {center.z:F2}), 폭 {width:F2}m, 높이 {height:F2}m, 손님 쪽 {axis}");
             return true;
@@ -98,6 +133,25 @@ namespace DeadLetter.Interaction
             foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
                 if (t.name == BuiltName) return true;
             return false;
+        }
+
+        /// <summary>창구 방 모델(보이는 벽)까지 거리. 못 재면 -1</summary>
+        private static float VisualWallDistance(Vector3 from, Vector3 dir)
+        {
+            var temp = new System.Collections.Generic.List<MeshCollider>();
+            foreach (MeshFilter mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+                if (mf.name == "창구" && mf.sharedMesh != null && mf.GetComponent<Collider>() == null)
+                {
+                    try { var mc = mf.gameObject.AddComponent<MeshCollider>(); mc.sharedMesh = mf.sharedMesh; temp.Add(mc); }
+                    catch (System.Exception) { }
+                }
+            if (temp.Count == 0) return -1f;
+            Physics.SyncTransforms();
+            float best = -1f;
+            foreach (RaycastHit h in Physics.RaycastAll(from, dir, 12f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (temp.Contains(h.collider as MeshCollider) && (best < 0f || h.distance < best)) best = h.distance;
+            foreach (MeshCollider mc in temp) if (mc != null) Object.DestroyImmediate(mc);
+            return best;
         }
 
         private static float WallDistance(Vector3 from, Vector3 dir, float fallback)
@@ -130,6 +184,174 @@ namespace DeadLetter.Interaction
             foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (t.name == name) return t;
             return null;
+        }
+
+        /// <summary>유리판 (가로 w, 세로 h, 가운데 기준) — 아래쪽 책상 위에 반타원 구멍</summary>
+        private static Mesh GlassMeshWithHole(float w, float h, float hx, float baseY, float a, float b)
+        {
+            var v = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+            float x0 = -w * 0.5f, x1 = w * 0.5f, y0 = -h * 0.5f, y1 = h * 0.5f;
+            baseY = Mathf.Clamp(baseY, y0 + 0.05f, y1 - b - 0.05f);
+            hx = Mathf.Clamp(hx, x0 + a + 0.05f, x1 - a - 0.05f);
+            void Quad(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3)   // 왼아래, 오른아래, 오른위, 왼위
+            {
+                int i = v.Count;
+                v.Add(p0); v.Add(p1); v.Add(p2); v.Add(p3);
+                tris.Add(i); tris.Add(i + 2); tris.Add(i + 1);
+                tris.Add(i); tris.Add(i + 3); tris.Add(i + 2);
+            }
+            // 책상 윗면 아래: 통째로
+            Quad(new(x0, y0, 0), new(x1, y0, 0), new(x1, baseY, 0), new(x0, baseY, 0));
+            // 구멍 왼쪽·오른쪽
+            Quad(new(x0, baseY, 0), new(hx - a, baseY, 0), new(hx - a, y1, 0), new(x0, y1, 0));
+            Quad(new(hx + a, baseY, 0), new(x1, baseY, 0), new(x1, y1, 0), new(hx + a, y1, 0));
+            // 구멍 위: 반타원 곡선에서 천장까지 세로 띠
+            const int n = 28;
+            for (int i = 0; i < n; i++)
+            {
+                float ta = Mathf.PI * (1f - (float)i / n), tb = Mathf.PI * (1f - (float)(i + 1) / n);
+                Vector3 pa = new(hx + Mathf.Cos(ta) * a, baseY + Mathf.Sin(ta) * b, 0);
+                Vector3 pb = new(hx + Mathf.Cos(tb) * a, baseY + Mathf.Sin(tb) * b, 0);
+                Quad(pa, pb, new(pb.x, y1, 0), new(pa.x, y1, 0));
+            }
+            var uv = new Vector2[v.Count];
+            for (int i = 0; i < v.Count; i++) uv[i] = new Vector2((v[i].x - x0) / w, (v[i].y - y0) / h);
+            var mesh = new Mesh { name = "Counter Glass (hole)" };
+            mesh.SetVertices(v);
+            mesh.SetTriangles(tris, 0);
+            mesh.uv = uv;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>구멍 둘레 금속 테 (두께 t, 유리 앞뒤로 조금 튀어나옴)</summary>
+        private static Mesh RimMesh(float hx, float baseY, float a, float b, float t)
+        {
+            var v = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+            const int n = 28;
+            foreach (float z in new[] { -0.012f, 0.012f })
+            {
+                int start = v.Count;
+                for (int i = 0; i <= n; i++)
+                {
+                    float ang = Mathf.PI * (1f - (float)i / n);
+                    v.Add(new Vector3(hx + Mathf.Cos(ang) * a, baseY + Mathf.Sin(ang) * b, z));
+                    v.Add(new Vector3(hx + Mathf.Cos(ang) * (a + t), baseY + Mathf.Sin(ang) * (b + t), z));
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    int k = start + i * 2;
+                    tris.Add(k); tris.Add(k + 1); tris.Add(k + 2);
+                    tris.Add(k + 1); tris.Add(k + 3); tris.Add(k + 2);
+                }
+            }
+            var mesh = new Mesh { name = "Counter Glass Rim" };
+            mesh.SetVertices(v);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>책상 판 높이 (월드 y). 못 찾으면 바닥 + 0.76m</summary>
+        private static float FindDeskTop(Vector3 at, float floorY, Bounds desk, MeshRenderer deskRenderer)
+        {
+            // 보이는 책상 모델에 잠깐 충돌체를 붙여서 실제 판 높이를 잼 (충돌 상자와 모델 높이가 다를 수 있음)
+            MeshCollider temp = null;
+            if (deskRenderer != null && deskRenderer.GetComponent<Collider>() == null &&
+                deskRenderer.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null)
+            {
+                try { temp = deskRenderer.gameObject.AddComponent<MeshCollider>(); temp.sharedMesh = mf.sharedMesh; Physics.SyncTransforms(); }
+                catch (System.Exception) { temp = null; }
+            }
+            try { return FindDeskTopInner(at, floorY, desk); }
+            finally { if (temp != null) Object.DestroyImmediate(temp); }
+        }
+
+        private static float FindDeskTopInner(Vector3 at, float floorY, Bounds desk)
+        {
+            float best = float.MinValue;
+            foreach (Vector3 off in new[] { Vector3.zero, Vector3.left * 0.15f, Vector3.right * 0.15f, Vector3.forward * 0.15f, Vector3.back * 0.15f })
+            {
+                Vector3 from = new(at.x + off.x, floorY + 1.25f, at.z + off.z);
+                RaycastHit[] hits = Physics.RaycastAll(from, Vector3.down, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+                foreach (RaycastHit h in hits)
+                {
+                    if (IsGlass(h.collider) || h.collider is CharacterController) continue;
+                    float hy = h.point.y;
+                    if (hy > floorY + 0.5f && hy < floorY + 1.15f && h.normal.y > 0.7f) best = Mathf.Max(best, hy);
+                    break;
+                }
+            }
+            if (best > float.MinValue) return best;
+            // 충돌체가 없으면: 책상 모델 범위 맨 위가 적당한 높이일 때만 쓰고, 아니면 보통 책상 높이
+            return desk.max.y - floorY < 1.1f ? desk.max.y : floorY + 0.76f;
+        }
+
+        /// <summary>유리 옆 가벽 한 칸 (x0~x1, 유리 기준 좌표). 창구 벽과 같은 텍스처</summary>
+        private static void AddPartition(Transform root, float x0, float x1, float height)
+        {
+            float w = x1 - x0;
+            if (w < 0.04f) return;
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "Counter Side Partition";
+            Object.Destroy(wall.GetComponent<Collider>());   // 몸 막기는 유리 쪽 충돌 상자가 전체 폭으로 함
+            wall.transform.SetParent(root, false);
+            wall.transform.localPosition = new Vector3((x0 + x1) * 0.5f, 0f, 0f);
+            // 틈 없게: 옆 벽 속으로 6cm, 바닥·천장 속으로 30cm씩 더 들어가게 (넘친 부분은 벽·바닥·천장이 가림)
+            wall.transform.localScale = new Vector3(w, height + 0.6f, 0.1f);   // 양끝 늘림은 부르는 쪽에서 함
+            var r = wall.GetComponent<MeshRenderer>();
+            r.sharedMaterial = PartitionMaterial(w, height);
+        }
+
+        private static Material PartitionMaterial(float w, float h)
+        {
+            // 창구 방 텍스처(창구_Room)에서 베이지 천 벽 부분만 잘라 씀 → 실제 벽과 같은 무늬
+            Texture tex = null;
+            Material src = null;
+            foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (t.name == "창구" && t.TryGetComponent(out Renderer rr) && rr.sharedMaterial != null)
+                {
+                    src = rr.sharedMaterial;
+                    tex = src.HasProperty("_BaseMap") ? src.GetTexture("_BaseMap") : src.mainTexture;
+                    if (tex != null) break;
+                }
+            Material m = src != null ? new Material(src) : new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
+            m.name = "Counter Partition (Runtime)";
+            if (tex != null)
+            {
+                // 천 벽 영역: 텍스처 가로 5~60%, 세로 40~66% (UV, 아래가 0)
+                Vector2 scale = new(0.55f * Mathf.Clamp(w / 4f, 0.15f, 1f), 0.26f);
+                Vector2 offset = new(0.05f, 0.40f);
+                if (m.HasProperty("_BaseMap")) { m.SetTexture("_BaseMap", tex); m.SetTextureScale("_BaseMap", scale); m.SetTextureOffset("_BaseMap", offset); }
+                m.mainTexture = tex;
+                m.mainTextureScale = scale;
+                m.mainTextureOffset = offset;
+            }
+            else
+            {
+                Color c = new(0.82f, 0.77f, 0.7f, 1f);
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                m.color = c;
+            }
+            return m;
+        }
+
+        private static Material metal;
+        private static Material MetalMaterial()
+        {
+            if (metal != null) return metal;
+            Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
+            metal = new Material(sh) { name = "Counter Glass Rim (Runtime)" };
+            Color c = new(0.22f, 0.22f, 0.21f, 1f);
+            if (metal.HasProperty("_BaseColor")) metal.SetColor("_BaseColor", c);
+            if (metal.HasProperty("_Color")) metal.SetColor("_Color", c);
+            if (metal.HasProperty("_Cull")) metal.SetFloat("_Cull", 0f);
+            return metal;
         }
 
         private static Material cached;

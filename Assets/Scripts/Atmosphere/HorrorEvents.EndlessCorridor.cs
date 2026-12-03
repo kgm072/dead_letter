@@ -38,6 +38,8 @@ namespace DeadLetter.Atmosphere
         private EndlessPhase endlessPhase = EndlessPhase.Idle;
         /// <summary>끝없는 복도 전조·돌입 중인지 (발소리 연출용)</summary>
         public static bool EndlessHorrorActive { get; private set; }
+        /// <summary>전조가 끝나고 끝없는 복도에 완전히 들어간 상태 (UI 깨짐·어두워짐은 이때부터)</summary>
+        public static bool EndlessFullyActive { get; private set; }
         private float endlessPhaseStart, endlessNextTry = -1f, endlessLastInput;
         private float endlessDark, endlessRecoverFrom;
         private Vector3 endlessAxis;
@@ -459,7 +461,7 @@ namespace DeadLetter.Atmosphere
             {
                 endlessLantern.enabled = k > 0.001f;
                 endlessLantern.range = EndlessSight + 1f;
-                endlessLantern.intensity = 2.8f * k;   // 정면 시야 살짝 밝게
+                endlessLantern.intensity = 2.0f * k;   // 가운데가 너무 밝지 않게 (예전 2.8)
             }
         }
 
@@ -525,6 +527,7 @@ namespace DeadLetter.Atmosphere
         private void LateUpdate()
         {
             EndlessHorrorActive = endlessPhase == EndlessPhase.Precursor || endlessPhase == EndlessPhase.Active;
+            EndlessFullyActive = endlessPhase == EndlessPhase.Active;
             if (endlessPhase == EndlessPhase.Active && player != null && endlessFogWeight > 0.97f) LoopInArm();
             else endlessHavePrev = false;
             if (fxDark == null) return;

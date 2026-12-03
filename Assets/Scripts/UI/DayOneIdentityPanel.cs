@@ -29,11 +29,29 @@ namespace DeadLetter.UI
         public static bool IsAnyOpen { get; private set; }
         public bool IsOpen => gameObject.activeSelf;
 
+        // UI 시안 08: 화면 안의 CRT 단말기 (예전 UGUI 패널은 안 보이게 하고 기능만 그대로 사용)
+        private string termName = "", termWork = "", termItem = "";
+        private int termDay = 1;
+        private float closeAt = -1f;
+        private int openedFrame;
+
         private void OnEnable()
         {
             IsAnyOpen = true;
             ResolveReferences();
+            HideLegacyVisuals();
+            openedFrame = Time.frameCount;
+            closeAt = -1f;
             Refresh();
+        }
+
+        private void HideLegacyVisuals()
+        {
+            CanvasGroup group = GetComponent<CanvasGroup>();
+            if (group == null) group = gameObject.AddComponent<CanvasGroup>();
+            group.alpha = 0f;
+            group.interactable = false;
+            group.blocksRaycasts = false;
         }
 
         private void OnDisable()
@@ -45,8 +63,14 @@ namespace DeadLetter.UI
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            if (closeAt > 0f && Time.unscaledTime >= closeAt) { closeAt = -1f; Close(); return; }
+            if (keyboard == null || Time.frameCount == openedFrame) return;
+            if (keyboard.escapeKey.wasPressedThisFrame)
                 Close();
+            else if (keyboard.f1Key.wasPressedThisFrame)
+                LookUpIdentity();
+            else if (keyboard.f2Key.wasPressedThisFrame)
+                ConfirmIdentity();
         }
 
         public void Open()
@@ -101,6 +125,10 @@ namespace DeadLetter.UI
                 itemText.text = package == null ? "접수 물품: 편지 1통" :
                     $"{(package.RequestType == MailRequestType.Dispatch ? "발송" : "수령")} 물품: {Day2Labels.GetItemList(package.RequestedItems)}  |  편지 처리: 필요";
 
+            termDay = panelDay;
+            termName = displayName;
+            termWork = package == null ? "편지 발송" : $"택배 {(package.RequestType == MailRequestType.Dispatch ? "발송" : "수령")}";
+            termItem = package == null ? "편지 1통" : $"{Day2Labels.GetItemList(package.RequestedItems)} + 편지";
             if (customerNameText != null)
                 customerNameText.text = $"현재 민원인: {displayName}";
             if (statusText != null)
@@ -133,8 +161,116 @@ namespace DeadLetter.UI
 
         public void ConfirmIdentity()
         {
-            if (dayCycle != null && dayCycle.ConfirmCurrentIdentity())
+            if (dayCycle != null && dayCycle.CurrentIdentityRequired && dayCycle.CurrentIdentityMatches && dayCycle.ConfirmCurrentIdentity())
+            {
                 Refresh();
+                closeAt = Time.unscaledTime + 0.9f;   // 승인되면 잠깐 보여주고 창 닫힘
+            }
+        }
+
+        private static readonly Color Phosphor = new(0.55f, 0.95f, 0.62f, 1f);
+        private static readonly Color PhosphorDim = new(0.35f, 0.62f, 0.42f, 1f);
+        private static readonly Color Amber = new(0.98f, 0.72f, 0.25f, 1f);
+        private static readonly Color AlertRed = new(0.98f, 0.38f, 0.32f, 1f);
+
+        private void OnGUI()
+        {
+            if (!IsOpen) return;
+            PaperUI.Begin();
+            float S = PaperUI.S;
+            GUI.depth = -40;
+            PaperUI.Dim(0.55f);
+
+            // 모니터 몸체
+            Rect body = PaperUI.R(330, 46, 808, 660);
+            PaperUI.Fill(new Rect(body.x + 10f * S, body.y + 16f * S, body.width, body.height), new Color(0f, 0f, 0f, 0.45f));
+            PaperUI.Fill(body, new Color(0.62f, 0.6f, 0.55f, 1f));
+            PaperUI.Fill(new Rect(body.x, body.y, body.width, 8f * S), new Color(0.74f, 0.72f, 0.66f, 1f));
+            PaperUI.Fill(new Rect(body.x, body.yMax - 10f * S, body.width, 10f * S), new Color(0.48f, 0.46f, 0.42f, 1f));
+            PaperUI.Worn(body);
+            Rect bezel = PaperUI.R(372, 88, 724, 542);
+            PaperUI.Fill(bezel, new Color(0.12f, 0.12f, 0.11f, 1f));
+            Rect scr = PaperUI.R(380, 96, 708, 526);
+            PaperUI.Fill(scr, new Color(0.035f, 0.1f, 0.07f, 1f));
+            PaperUI.Image(scr, "vignette", new Color(1f, 1f, 1f, 0.9f));
+            PaperUI.Text(PaperUI.R(372, 662, 300, 22), PaperUI.Spaced("DLPO - MODEL 87"), PaperUI.MonoFont, 12f, new Color(0.42f, 0.4f, 0.36f, 1f));
+            PaperUI.Image(PaperUI.R(1072, 664, 14, 14), "circle", new Color(0.3f, 0.95f, 0.45f, 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 3f)));
+
+            Rect T(float x, float y, float w, float h) => PaperUI.R(x, y, w, h);
+            PaperUI.Text(T(424, 124, 300, 22), "DLPO-TERMINAL v1.0", PaperUI.MonoFont, 13f, PhosphorDim);
+            PaperUI.Text(T(744, 124, 300, 22), "C:\\민원\\신원확인", PaperUI.SerifR, 13f, PhosphorDim, TextAnchor.MiddleRight);
+            PaperUI.Text(T(380, 166, 708, 56), "DEAD LETTER 신원 확인", PaperUI.Serif, 34f, Phosphor, TextAnchor.MiddleCenter);
+            PaperUI.Text(T(380, 218, 708, 28), PaperUI.Spaced($"- DAY {termDay:00} -"), PaperUI.MonoFont, 17f, Amber, TextAnchor.MiddleCenter);
+
+            Rect box = T(458, 266, 550, 154);
+            PaperUI.Frame(box, new Color(Phosphor.r, Phosphor.g, Phosphor.b, 0.6f), 1.5f);
+            string[] keys = { "현재 민원인", "업무 유형", "접수 물품" };
+            string[] vals = { termName, termWork, termItem };
+            for (int i = 0; i < 3; i++)
+            {
+                PaperUI.Text(T(482, 286 + i * 40, 150, 34), keys[i], PaperUI.SerifR, 19f, PhosphorDim);
+                PaperUI.Text(T(634, 286 + i * 40, 360, 34), ": " + vals[i], PaperUI.SerifR, 19f, Phosphor);
+            }
+
+            // 상태 (대기 = 주황 / 완료·일치 = 초록 / 불일치 = 빨강) + 깜빡이는 커서
+            bool verified = dayCycle != null && dayCycle.CurrentIdentityVerified;
+            bool matched = dayCycle != null && dayCycle.CurrentIdentityMatches;
+            string status; Color sc;
+            if (verified) { status = "신원 확인 완료 — 접수 승인되었습니다."; sc = Phosphor; }
+            else if (!string.IsNullOrEmpty(lookupError)) { status = "불일치 — " + lookupError; sc = AlertRed; }
+            else if (lookupInProgress) { status = "정보 조회 중…"; sc = Amber; }
+            else if (matched) { status = "정보 일치 — [F2] 접수 승인을 누르세요."; sc = Phosphor; }
+            else { status = "확인 대기 — 정보를 조회하세요."; sc = Amber; }
+            Rect st = T(458, 438, 560, 34);
+            PaperUI.Text(st, "▶ " + status, PaperUI.SerifR, 18f, sc, TextAnchor.MiddleLeft, 0f, true);
+            float sw = Mathf.Min(PaperUI.Measure("▶ " + status, PaperUI.SerifR, 18f).x, st.width);
+            if (Time.unscaledTime % 1f < 0.55f)
+                PaperUI.Fill(new Rect(st.x + sw + 6f * S, st.y + 7f * S, 10f * S, 20f * S), sc);
+
+            // 버튼 3개
+            bool canLookup = dayCycle != null && dayCycle.CanUseCurrentIdentityMonitor && !verified;
+            bool canConfirm = dayCycle != null && dayCycle.CurrentIdentityRequired && matched;
+            if (TermButton(T(506, 550, 120, 46), "[F1] 조회", Phosphor, canLookup, true, S)) LookUpIdentity();
+            if (TermButton(T(648, 550, 158, 46), "[F2] 접수 승인", Phosphor, canConfirm, false, S)) ConfirmIdentity();
+            if (TermButton(T(828, 550, 132, 46), "[ESC] 닫기", AlertRed, true, false, S)) { Close(); return; }
+
+            // 화면 줄무늬 (CRT)
+            for (float y = scr.y; y < scr.yMax; y += 3f * S)
+                PaperUI.Fill(new Rect(scr.x, y, scr.width, 1f * S), new Color(0f, 0f, 0f, 0.18f));
+
+            // 옆에 붙은 메모 (일차별 힌트)
+            Rect memo = PaperUI.R(92, 486, 250, 106);
+            PaperUI.Sheet(memo, "paper", -8f, 8f);
+            Matrix4x4 m = GUI.matrix;
+            GUIUtility.RotateAroundPivot(-8f, memo.center);
+            PaperUI.Text(new Rect(memo.x + 18f * S, memo.y + 12f * S, 200f * S, 18f * S), PaperUI.Spaced("MEMO"), PaperUI.MonoFont, 11f, PaperUI.InkSoft);
+            PaperUI.Text(new Rect(memo.x + 18f * S, memo.y + 32f * S, memo.width - 30f * S, 66f * S), MemoText(termDay), PaperUI.SerifR, 16f, PaperUI.Ink, TextAnchor.UpperLeft, 0f, true);
+            GUI.matrix = m;
+            PaperScreens.Corner("08 - IDENTITY CHECK");
+        }
+
+        private static string MemoText(int day) => day switch
+        {
+            1 => "조회 후 이름과 얼굴이\n다르면 <color=#B8231F>승인하지 말 것.</color>",
+            2 => "등록된 업무·물품이 다르면\n<color=#B8231F>승인하지 말 것.</color>",
+            _ => "얼굴이 안 보이는 민원인도\n<color=#B8231F>절차대로 조회할 것.</color>"
+        };
+
+        private static bool TermButton(Rect r, string label, Color c, bool enabled, bool filled, float S)
+        {
+            bool hover = enabled && PaperUI.Hover(r);
+            Color col = enabled ? c : new Color(c.r * 0.45f, c.g * 0.45f, c.b * 0.45f, 0.8f);
+            if (enabled && (filled || hover))
+            {
+                PaperUI.Fill(r, new Color(col.r, col.g, col.b, hover ? 1f : 0.85f));
+                PaperUI.Text(r, label, PaperUI.Serif, 18f, new Color(0.03f, 0.1f, 0.06f, 1f), TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                PaperUI.Frame(r, col, 2f);
+                PaperUI.Text(r, label, PaperUI.Serif, 18f, col, TextAnchor.MiddleCenter);
+            }
+            return enabled && PaperUI.Click(r);
         }
 
         private TextMeshProUGUI FindLabel(string labelName)

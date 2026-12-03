@@ -30,6 +30,14 @@ namespace DeadLetter.Interaction
         public bool IsLocked => locked;
         public void SetLocked(bool value) { locked = value; if (value) CloseDoor(); }
 
+        /// <summary>닫고 영원히 잠금 — 상호작용 표시도 사라짐 (비밀의 방: 탈출 불가)</summary>
+        public void SealShut()
+        {
+            locked = true;
+            playerCanOpen = false;
+            CloseDoor();
+        }
+
         public string GetInteractionPrompt(GameObject interactor) => locked ? "잠긴 문" : isOpen ? "문 닫기" : "문 열기";
 
         private void Awake()

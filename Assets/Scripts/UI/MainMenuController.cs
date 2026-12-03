@@ -116,8 +116,20 @@ namespace DeadLetter.UI
             // 영상 속 예전 메뉴 글씨(START / OPTIONS / EXIT) 가리기 — 영상 바탕이 검은색이라 티 안 남
             PaperUI.Fill(PaperUI.R(120, 560, 320, 340), Color.black);
 
-            // 영상 로고 위에 '수취인 불명' 도장
-            PaperUI.StampBox(PaperUI.R(776, 112, 284, 76), "수취인 불명", new Color(0.72f, 0.12f, 0.12f, 0.85f), 40f, -11f);
+            // '수취인 불명' 도장: 처음엔 없고, 출근(게임 시작)을 누르면 '쾅' 찍힌 뒤 시작
+            if (stampTime >= 0f)
+            {
+                float t = Mathf.Clamp01((Time.unscaledTime - stampTime) / 0.16f);
+                float scale = Mathf.Lerp(2.6f, 1f, 1f - (1f - t) * (1f - t));
+                Rect sr = PaperUI.R(776, 112, 284, 76);
+                Matrix4x4 sm = GUI.matrix;
+                float since = Time.unscaledTime - stampTime - 0.16f;
+                if (since > 0f && since < 0.22f)   // 찍히는 순간 살짝 흔들림
+                    GUI.matrix = Matrix4x4.Translate(new Vector3(Random.Range(-5f, 5f) * S, Random.Range(-4f, 4f) * S, 0f)) * GUI.matrix;
+                GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), sr.center);
+                PaperUI.StampBox(sr, "수취인 불명", new Color(0.72f, 0.12f, 0.12f, 0.88f * t), 40f, -11f);
+                GUI.matrix = sm;
+            }
 
             // 꼬리표 3장
             string[] ko = { "출근", "설정", "퇴근" };
@@ -726,15 +738,48 @@ namespace DeadLetter.UI
             mainPanel.SetActive(true);
         }
 
+        /// <summary>도장 찍는 '쿵' 소리 (파일 없이 만듦)</summary>
+        private void PlayStampThump()
+        {
+            const int rate = 44100;
+            int n = (int)(rate * 0.35f);
+            var data = new float[n];
+            var rng = new System.Random(77);
+            float lp = 0f, peak = 0.0001f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / rate;
+                lp += ((float)rng.NextDouble() * 2f - 1f - lp) * 0.18f;
+                float v = Mathf.Sin(2f * Mathf.PI * (70f + 60f * Mathf.Exp(-t * 30f)) * t) * Mathf.Exp(-t * 14f) * 0.9f
+                          + lp * Mathf.Exp(-t * 45f) * 1.6f;
+                data[i] = v;
+                peak = Mathf.Max(peak, Mathf.Abs(v));
+            }
+            for (int i = 0; i < n; i++) data[i] = data[i] / peak * 0.9f;
+            AudioClip clip = AudioClip.Create("Stamp Thump", n, 1, rate, false);
+            clip.SetData(data, 0);
+            var src = gameObject.AddComponent<AudioSource>();
+            src.spatialBlend = 0f;
+            src.volume = PlayerPrefs.GetFloat("dead_letter.sfx_volume", 0.75f) * PlayerPrefs.GetFloat("dead_letter.master_volume", 0.8f);
+            src.PlayOneShot(clip);
+        }
+
         private void StartGame()
         {
             if (!transitionStarted)
                 StartCoroutine(LoadGameAfterFade());
         }
 
+        private float stampTime = -1f;
+
         private IEnumerator LoadGameAfterFade()
         {
             transitionStarted = true;
+            // 도장 '쾅' → 잠깐 보여준 뒤 어두워지며 시작
+            stampTime = Time.unscaledTime;
+            yield return new WaitForSecondsRealtime(0.14f);
+            PlayStampThump();
+            yield return new WaitForSecondsRealtime(0.85f);
             curtain.blocksRaycasts = true;
             float elapsed = 0f;
             const float duration = 0.45f;

@@ -82,39 +82,76 @@ namespace DeadLetter.Mail
         {
             if (!panelOpen || dayCycle == null)
                 return;
-            float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 1080f), 0.75f, 1.3f);
-            panelTitle ??= new GUIStyle(GUI.skin.label) { font = KoreanGuiFont.Get(), fontStyle = FontStyle.Bold, wordWrap = true };
-            panelLine ??= new GUIStyle(GUI.skin.label) { font = KoreanGuiFont.Get(), alignment = TextAnchor.MiddleLeft };
-            panelTitle.fontSize = Mathf.RoundToInt(19f * scale);
-            panelLine.fontSize = Mathf.RoundToInt(18f * scale);
-            panelTitle.normal.textColor = new Color(0.96f, 0.92f, 0.84f, 1f);
+            // UI 시안 09 — 나무 받침 위 '박스 도장' 6종 (숫자 키로 찍기)
+            DeadLetter.UI.PaperUI.Begin();
+            float S = DeadLetter.UI.PaperUI.S;
+            GUI.depth = -30;
+            Color cream = new(0.92f, 0.88f, 0.8f, 1f);
+            Color ink = DeadLetter.UI.PaperUI.Ink, red = DeadLetter.UI.PaperUI.StampRed;
 
-            float w = 420f * scale, lineH = 30f * scale, pad = 16f * scale;
-            const string title = "박스 도장 — 숫자 키로 찍기\n다시 누르면 지우기 · 분류 전표의 필수 도장만";
-            float titleH = panelTitle.CalcHeight(new GUIContent(title), w - pad * 2f) + 6f * scale;   // 글씨가 잘리지 않게 실제 높이로
-            float h = pad * 2f + titleH + lineH * PanelStamps.Length + lineH;
-            // 화면 왼쪽: 위쪽은 분류 전표 자리, 그 아래에 (대사창·조준점과 겹치지 않게)
-            Rect r = new(28f * scale, Mathf.Min(Screen.height * 0.43f, Screen.height - h - 250f * scale), w, h);
-            Color prev = GUI.color;
-            GUI.color = new Color(0.03f, 0.025f, 0.03f, 0.92f);
-            GUI.DrawTexture(r, Texture2D.whiteTexture);
-            GUI.color = new Color(0.92f, 0.28f, 0.08f, 1f);
-            GUI.DrawTexture(new Rect(r.x, r.y, 4f * scale, r.height), Texture2D.whiteTexture);
-            GUI.color = prev;
+            Rect board = DeadLetter.UI.PaperUI.TL(116, 150, 548, 640);
+            DeadLetter.UI.PaperUI.Sheet(board, "wood", 0f, 16f);
+            DeadLetter.UI.PaperUI.Fill(board, new Color(0f, 0f, 0f, 0.2f));
+            Rect B(float lx, float ly, float w, float h) => new(board.x + lx * S, board.y + ly * S, w * S, h * S);
+            DeadLetter.UI.PaperUI.Text(B(30, 26, 300, 50), "박스 도장", DeadLetter.UI.PaperUI.Serif, 34f, cream);
+            DeadLetter.UI.PaperUI.Text(B(30, 72, 400, 20), DeadLetter.UI.PaperUI.Spaced("BOX STAMP RACK") + "  ·  숫자 키로 찍기", DeadLetter.UI.PaperUI.SerifR, 13f, new Color(cream.r, cream.g, cream.b, 0.7f));
+            Rect close = B(482, 28, 36, 36);
+            DeadLetter.UI.PaperUI.Frame(close, cream, 2.5f);
+            DeadLetter.UI.PaperUI.Text(close, "×", DeadLetter.UI.PaperUI.Serif, 26f, cream, TextAnchor.MiddleCenter);
 
-            float x = r.x + pad, y = r.y + pad;
-            GUI.Label(new Rect(x, y, w - pad * 2f, titleH), title, panelTitle);
-            y += titleH;
+            Rect sheet = B(30, 102, 490, 408);
+            DeadLetter.UI.PaperUI.Image(sheet, "paper_gray", Color.white);
             LetterStamp applied = dayCycle.CurrentPackageRequest?.AppliedBoxPictograms ?? LetterStamp.None;
+            LetterStamp required = dayCycle.CurrentPackageRequest?.Definition.RequiredPictograms ?? LetterStamp.None;
+            string[] names = { "불", "물", "전기", "충격", "약", "술" };
+            string[] icons = { "icon_fire", "icon_water", "icon_elec", "icon_shock", "icon_med", "icon_alcohol" };
+            Color[] colors =
+            {
+                new(0.72f, 0.12f, 0.1f), new(0.1f, 0.35f, 0.55f), new(0.78f, 0.5f, 0.05f),
+                new(0.13f, 0.27f, 0.62f), new(0.12f, 0.4f, 0.18f), new(0.5f, 0.2f, 0.45f)
+            };
+            float rowH = 66f;
             for (int i = 0; i < PanelStamps.Length; i++)
             {
+                bool need = (required & PanelStamps[i]) != 0;
                 bool on = (applied & PanelStamps[i]) == PanelStamps[i];
-                panelLine.normal.textColor = on ? new Color(0.45f, 0.88f, 0.48f, 1f) : new Color(0.85f, 0.82f, 0.76f, 1f);
-                GUI.Label(new Rect(x, y, w - pad * 2f, lineH), $"[{i + 1}]  {(on ? "■" : "□")}  {Day2Labels.GetStampLabel(PanelStamps[i])}{(on ? "  (찍힘)" : "")}", panelLine);
-                y += lineH;
+                float a = need || on ? 1f : 0.4f;   // 필수 행은 또렷하게, 나머지는 흐리게
+                float ry = 102f + 4f + i * rowH;
+                if (need) DeadLetter.UI.PaperUI.Fill(B(30, ry - 2, 490, rowH - 2), new Color(0.78f, 0.35f, 0.3f, 0.12f));
+                Rect key = B(50, ry + 18, 46, 26);
+                DeadLetter.UI.PaperUI.Frame(key, new Color(ink.r, ink.g, ink.b, a), 1.8f);
+                DeadLetter.UI.PaperUI.Text(key, (i + 1).ToString(), DeadLetter.UI.PaperUI.MonoBold, 15f, new Color(ink.r, ink.g, ink.b, a), TextAnchor.MiddleCenter);
+                Texture2D art = LetterWorkstation.FindStampTexture(PanelStamps[i]);
+                Rect ic = B(108, ry + 12, 36, 36);
+                if (art != null)
+                {
+                    Color pc = GUI.color; GUI.color = new Color(1f, 1f, 1f, a);
+                    GUI.DrawTexture(ic, art, ScaleMode.ScaleToFit, true);
+                    GUI.color = pc;
+                }
+                else
+                    DeadLetter.UI.PaperUI.Image(ic, icons[i], new Color(colors[i].r, colors[i].g, colors[i].b, a), 0f, ScaleMode.ScaleToFit);
+                DeadLetter.UI.PaperUI.Text(B(156, ry + 8, 200, 46), names[i], need ? DeadLetter.UI.PaperUI.Serif : DeadLetter.UI.PaperUI.SerifR, 25f, new Color(ink.r, ink.g, ink.b, a));
+                if (need)
+                {
+                    Rect tag = B(382, ry + 20, 38, 22);
+                    DeadLetter.UI.PaperUI.Frame(tag, red, 1.8f);
+                    DeadLetter.UI.PaperUI.Text(tag, "필수", DeadLetter.UI.PaperUI.Serif, 12f, red, TextAnchor.MiddleCenter);
+                }
+                Rect mark = B(432, ry + 8, 46, 46);
+                if (on)
+                    DeadLetter.UI.PaperUI.StampRound(mark, "찍음", null, need ? red : new Color(0.4f, 0.38f, 0.35f, 1f), 13f, -10f, false);
+                else
+                    DeadLetter.UI.PaperUI.Image(mark, "ring_dashed", need ? new Color(red.r, red.g, red.b, 0.85f) : new Color(ink.r, ink.g, ink.b, 0.3f));
+                if (i < PanelStamps.Length - 1)
+                    DeadLetter.UI.PaperUI.Fill(B(50, ry + rowH - 4, 450, need ? 2.5f : 1.2f), new Color(ink.r, ink.g, ink.b, need ? 0.85f : 0.35f));
             }
-            panelLine.normal.textColor = new Color(0.7f, 0.66f, 0.6f, 1f);
-            GUI.Label(new Rect(x, y, w - pad * 2f, lineH), "[우클릭 / ESC] 닫기", panelLine);
+            DeadLetter.UI.PaperUI.Text(B(30, 528, 490, 24), "· 같은 숫자를 다시 누르면 도장이 지워집니다.", DeadLetter.UI.PaperUI.SerifR, 15f, cream);
+            DeadLetter.UI.PaperUI.Text(B(30, 554, 490, 24), "· 분류 전표의 <color=#E0605A>필수</color> 도장만 찍으십시오.", DeadLetter.UI.PaperUI.SerifR, 15f, cream);
+
+            Color hint = new(0.8f, 0.77f, 0.7f, 0.9f);
+            DeadLetter.UI.PaperUI.KeyHint(DeadLetter.UI.PaperUI.TL(116, 808, 40, 30), "1-6", "도장 찍기", hint);
+            DeadLetter.UI.PaperUI.KeyHint(DeadLetter.UI.PaperUI.TL(276, 808, 100, 30), "우클릭 / ESC", "닫기", hint);
         }
 
         private void Awake()

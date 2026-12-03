@@ -13,8 +13,8 @@ namespace DeadLetter.Interaction
     /// </summary>
     public sealed class DeadLetterRuntimeFixes : MonoBehaviour
     {
-        private bool glassDone, conveyorDone;
-        private static int conveyorTries, glassTries;
+        private bool glassDone, conveyorDone, hiddenRoomDone;
+        private static int conveyorTries, glassTries, hiddenTries;
         private float nextCheck;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -27,7 +27,7 @@ namespace DeadLetter.Interaction
             SceneManager.sceneLoaded += (s, m) =>
             {
                 var fixes = FindAnyObjectByType<DeadLetterRuntimeFixes>();
-                if (fixes != null) { fixes.glassDone = false; fixes.conveyorDone = false; fixes.nextCheck = 0f; }
+                if (fixes != null) { fixes.glassDone = false; fixes.conveyorDone = false; fixes.hiddenRoomDone = false; hiddenTries = 0; fixes.nextCheck = 0f; }
             };
         }
 
@@ -44,6 +44,71 @@ namespace DeadLetter.Interaction
             }
             if (!conveyorDone)
                 conveyorDone = RemoveConveyorBoxes();
+            if (!hiddenRoomDone)
+                hiddenRoomDone = FixHiddenRoom();
+        }
+
+        // ---------------- 비밀의 방: 퓨즈박스 삭제, 흰 편지를 책상 위로 ----------------
+
+        private static bool FixHiddenRoom()
+        {
+            // 퓨즈박스(상호작용 패널 + 붙은 부품) 삭제
+            int fuse = 0;
+            foreach (TinyFuseBox box in FindObjectsByType<TinyFuseBox>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                Destroy(box.gameObject);
+                fuse++;
+            }
+
+            Transform letter = null;
+            Renderer desk = null, memo = null;
+            foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (t.name == "Ending White Letter") letter = t;
+                if (!t.TryGetComponent(out Renderer r)) continue;
+                string n = t.name;
+                bool hidden = n.Contains("히든") || n.Contains("비밀");
+                if (hidden && n.Contains("책상") && (desk == null || r.bounds.size.sqrMagnitude > desk.bounds.size.sqrMagnitude)) desk = r;
+                if (hidden && n.Contains("메모")) memo = r;
+            }
+            if (letter == null || desk == null || !desk.gameObject.activeInHierarchy)
+            {
+                if (++hiddenTries == 60)
+                    Debug.Log($"[RuntimeFixes] 비밀의 방: 퓨즈박스 {fuse}개 삭제 / 흰 편지 {(letter != null ? "있음" : "없음")}, 책상 {(desk != null ? desk.name : "못 찾음")} → 편지 위치 그대로");
+                return hiddenTries > 60;   // 맵이 켜질 때까지 기다림
+            }
+
+            Bounds b = desk.bounds;
+            bool alongX = b.size.x >= b.size.z;
+            Vector3 axis = alongX ? Vector3.right : Vector3.forward;
+            float half = (alongX ? b.extents.x : b.extents.z) * 0.8f;
+            Vector3 spot = new(b.center.x, 0f, b.center.z);
+            // 메모지와 겹치지 않는 자리 (가운데 → 양옆 순서)
+            foreach (float k in new[] { 0f, 0.35f, -0.35f, 0.6f, -0.6f, 0.85f, -0.85f })
+            {
+                Vector3 c = new Vector3(b.center.x, 0f, b.center.z) + axis * (half * k);
+                if (memo != null)
+                {
+                    Bounds mb = memo.bounds; mb.Expand(new Vector3(0.36f, 10f, 0.36f));
+                    if (mb.Contains(new Vector3(c.x, mb.center.y, c.z))) continue;
+                }
+                spot = c;
+                break;
+            }
+            float top = b.max.y;
+            RaycastHit[] hits = Physics.RaycastAll(new Vector3(spot.x, b.max.y + 0.3f, spot.z), Vector3.down, b.size.y + 0.5f,
+                                                   Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+            foreach (RaycastHit h in hits)
+                if (!h.collider.transform.IsChildOf(letter) && h.point.y > b.min.y + 0.3f && h.point.y <= b.max.y + 0.01f)
+                {
+                    top = h.point.y;
+                    break;
+                }
+            letter.position = new Vector3(spot.x, top + 0.0125f, spot.z);
+            letter.rotation = Quaternion.LookRotation(alongX ? Vector3.forward : Vector3.right, Vector3.up);   // 긴 쪽이 책상 따라
+            Debug.Log($"[RuntimeFixes] 비밀의 방: 퓨즈박스 {fuse}개 삭제, 흰 편지를 책상 '{desk.name}' 위로 옮김 ({letter.position})");
+            return true;
         }
 
         // ---------------- 컨베이어 위 상자 ----------------

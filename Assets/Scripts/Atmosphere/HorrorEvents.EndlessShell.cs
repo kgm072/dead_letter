@@ -115,8 +115,8 @@ namespace DeadLetter.Atmosphere
             lg.transform.localPosition = new Vector3(0f, -0.3f, 0f);
             Light l = lg.AddComponent<Light>();
             l.type = LightType.Point;
-            l.range = 5.2f;
-            l.intensity = 3.2f;   // 반복 복도 천장 등 조금 밝게
+            l.range = 4.8f;
+            l.intensity = 2.0f;   // 복도 가운데가 너무 밝다는 피드백 → 낮춤 (예전 3.2)
             l.color = new Color(1f, 0.93f, 0.82f);
             l.shadows = LightShadows.None;
         }

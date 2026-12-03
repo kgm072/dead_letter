@@ -88,6 +88,8 @@ namespace DeadLetter.UI
         private static PaperNotice instance;
         /// <summary>무한 복도 UI 깨짐 세기 (TaskChecklistHUD 가 넣어 줌)</summary>
         public static float GlitchLevel;
+        /// <summary>끝없는 복도에서 알림도 같이 어두워짐 (1 = 평소)</summary>
+        public static float Brightness = 1f;
         private readonly List<(string text, float until, float born)> items = new();
 
         public static void Show(string message, float seconds = 3.5f)
@@ -117,6 +119,7 @@ namespace DeadLetter.UI
             Begin();
             GUI.depth = 5;
             Matrix4x4 baseM = GUI.matrix;
+            PaperUI.Tint = new Color(Brightness, Brightness, Brightness, 1f);
             if (GlitchLevel > 0.01f)
             {
                 var rng = new System.Random((int)(Time.unscaledTime * 14f) * 31);
@@ -142,6 +145,7 @@ namespace DeadLetter.UI
             }
             GUI.matrix = baseM;
             PaperUI.Scramble = 0f;
+            PaperUI.Tint = Color.white;
         }
     }
 }

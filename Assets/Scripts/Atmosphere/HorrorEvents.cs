@@ -100,6 +100,12 @@ namespace DeadLetter.Atmosphere
             return !Physics.Raycast(from, dir.normalized, dir.magnitude - 0.3f, ~0, QueryTriggerInteraction.Ignore);
         }
         private int faceFromRoom = -1;
+        // 방에서 나온 뒤 바로가 아니라, 복도 절반쯤 걸어갔을 때 나타남
+        private int pendingFaceRoom = -1;
+        private float pendingFaceSince;
+        private float faceAppearStart;
+        private float faceShowProgress;
+        private bool faceLeft;   // 왼쪽 모퉁이에서 나오는지 (무작위)
         private float faceWidth, faceHideStart;
         private Vector3 faceBasePos, faceRight;
 
@@ -152,7 +158,7 @@ namespace DeadLetter.Atmosphere
             lastRegion = Region.Corridor;
             entryDoorRoom = -1;
             TryShowFace(best, true);
-            return faceShowing;
+            return faceShowing || pendingFaceRoom >= 0;
         }
 
         /// <summary>지금 구역(복도/창고)에서 바로 전등을 깜빡이게 한다.</summary>
@@ -313,6 +319,7 @@ namespace DeadLetter.Atmosphere
 
         private void OnEnterRoom(int doorRoom)
         {
+            pendingFaceRoom = -1;
             HideFaceNow();
             entryDoorRoom = doorRoom;
             lastRoom = doorRoom;
@@ -400,12 +407,21 @@ namespace DeadLetter.Atmosphere
         {
             if (faceMaterials == null || faceMaterials.Length == 0) return;
             if (!force && !DebugAlwaysFace && (!faceEnabled || Day < faceFromDay || Random.value > faceChance)) return;
+            if (faceShowing) return;
+            // 바로 띄우지 않고 '예약' → 복도 절반쯤에서 등장 (UpdateFace)
+            pendingFaceRoom = exitRoom;
+            pendingFaceSince = Time.time;
+        }
+
+        private void ShowFace(int exitRoom)
+        {
             Material mat = faceMaterials[Random.Range(0, faceMaterials.Length)];
             if (mat == null) return;
 
             Room r = rooms[exitRoom];
             Vector3 forward = -r.inward;                            // 문 → 교차로
-            Vector3 right = Vector3.Cross(Vector3.up, forward);     // 교차로를 바라볼 때 오른쪽
+            faceLeft = Random.value < 0.5f;                          // 왼쪽/오른쪽 모퉁이 무작위
+            Vector3 right = Vector3.Cross(Vector3.up, forward) * (faceLeft ? -1f : 1f);   // 얼굴이 나올 쪽 (왼쪽이면 뒤집음)
             float w = corridorHalfWidth;
             Texture tex = mat.mainTexture;
             float aspect = tex != null && tex.height > 0 ? (float)tex.width / tex.height : 0.85f;
@@ -414,22 +430,26 @@ namespace DeadLetter.Atmosphere
             Vector3 corner = MeasureCorner(r, forward, right, w);    // 내 복도 오른쪽 벽이 끝나는 모퉁이 (실제 벽을 재서)
             // 그림 오른쪽 끝(벽을 잡은 손)이 모퉁이에 오도록. facePeek = 모퉁이 밖으로 보이는 폭
             // QA: 얼굴이 너무 조금만 보임 → 모퉁이 밖으로 얼굴 폭의 70% 정도가 드러나게 (손 부분은 벽 속에 남김)
-            facePeekUsed = Mathf.Clamp(Mathf.Max(facePeek * 1.8f, faceWidth * 0.7f), 0.1f, faceWidth * 0.85f);
+            facePeekUsed = Mathf.Clamp(Mathf.Max(facePeek * 1.4f, faceWidth * 0.6f), 0.1f, faceWidth * 0.8f);
             float center = -facePeekUsed + faceWidth * 0.5f;
             // 벽 끝보다 살짝 앞(내 복도 쪽)에 세워서 오른쪽(손) 부분은 벽 속에 묻히게 → 벽에서 몸을 내민 모양, 틈 없음
-            faceBasePos = corner - forward * 0.12f + right * center;
+            // 벽 속에 끼지 않게: 모퉁이 '너머'(옆 복도 쪽)에 세움 → 안 보이는 부분은 벽 모서리가 자연스럽게 가림
+            faceBasePos = corner + forward * 0.22f + right * center;
             faceBasePos.y = faceCenterY;
             faceRight = right;
 
             faceRenderer.sharedMaterial = mat;
             faceQuad.SetPositionAndRotation(faceBasePos, Quaternion.LookRotation(forward));
-            faceQuad.localScale = new Vector3(faceWidth, faceHeight, 1f);
+            // 왼쪽 모퉁이면 그림을 좌우로 뒤집어서 벽 잡은 손이 왼쪽 벽에 오게 (양면 셰이더라 뒤집어도 보임)
+            faceQuad.localScale = new Vector3(faceLeft ? -faceWidth : faceWidth, faceHeight, 1f);
+            faceQuad.position = faceBasePos + faceRight * (facePeekUsed + 0.2f);   // 벽 뒤에서 시작 → 스윽 내밀기
+            faceAppearStart = Time.time;
             faceQuad.gameObject.SetActive(true);
             faceShowing = true;
             faceHiding = false;
             faceStingPlayed = false;
             faceFromRoom = exitRoom;
-            Debug.Log($"[HorrorEvents] 복도 너머 얼굴: {mat.name} ({r.name} 문에서 나옴, 위치 {faceBasePos})");
+            Debug.Log($"[HorrorEvents] 복도 너머 얼굴: {mat.name} ({r.name} 문에서 나옴, {(faceLeft ? "왼쪽" : "오른쪽")} 모퉁이, 위치 {faceBasePos})");
         }
 
         /// <summary>
@@ -470,6 +490,23 @@ namespace DeadLetter.Atmosphere
 
         private void UpdateFace(Vector3 p)
         {
+            // 예약된 얼굴: 문에서 교차로까지의 절반쯤 걸어왔을 때 등장
+            if (pendingFaceRoom >= 0 && !faceShowing)
+            {
+                Room pr = rooms[pendingFaceRoom];
+                Vector3 pf = -pr.inward;
+                float ptotal = Vector3.Dot(hub - pr.doorway, pf);
+                float pprog = Vector3.Dot(new Vector3(p.x, 0f, p.z) - new Vector3(pr.doorway.x, 0f, pr.doorway.z), pf);
+                if (pprog < -0.6f || Time.time - pendingFaceSince > 60f || EndlessHorrorActive)
+                    pendingFaceRoom = -1;                       // 방으로 되돌아감 / 너무 오래 / 무한 복도 중
+                else if (ptotal > 0.1f && pprog >= ptotal * 0.5f)
+                {
+                    int room = pendingFaceRoom;
+                    pendingFaceRoom = -1;
+                    faceShowProgress = pprog;
+                    ShowFace(room);
+                }
+            }
             if (!faceShowing) return;
             if (!faceStingPlayed && FaceOnScreen())
             {
@@ -482,15 +519,21 @@ namespace DeadLetter.Atmosphere
                 Vector3 forward = -r.inward;
                 float total = Vector3.Dot(hub - r.doorway, forward);
                 float progress = Vector3.Dot(new Vector3(p.x, 0f, p.z) - r.doorway, forward);
-                float hideAt = Mathf.Min(total * Mathf.Min(faceHideAtProgress, 0.25f), faceHideAfterMeters);
-                if (total > 0.1f && progress >= hideAt)
+                // 등장 → 모퉁이에서 스윽 내밀기
+                float ka = Mathf.Clamp01((Time.time - faceAppearStart) / 0.3f);
+                faceQuad.position = faceBasePos + faceRight * (facePeekUsed + 0.2f) * (1f - ka) * (1f - ka);
+                // 숨는 시점: 등장 지점에서 2m 이상 더 다가오거나, 모퉁이 2.5m 앞
+                float hideAt = Mathf.Min(Mathf.Max(faceShowProgress + 2f, total - 2.5f), total - 0.5f);
+                // 진짜 잠깐만: 내민 뒤 0.5초 머물다 바로 숨음 (가까이 가면 그 전에라도)
+                bool shortStayOver = Time.time - faceAppearStart > 0.3f + 0.25f;   // 0.3초 내밀고 0.25초 머묾
+                if (shortStayOver || (total > 0.1f && progress >= hideAt))
                 {
                     faceHiding = true;
                     faceHideStart = Time.time;
                 }
                 return;
             }
-            float k = Mathf.Clamp01((Time.time - faceHideStart) / faceHideDuration);
+            float k = Mathf.Clamp01((Time.time - faceHideStart) / Mathf.Min(faceHideDuration, 0.15f));   // 쑥 빠르게
             faceQuad.position = faceBasePos + faceRight * (facePeekUsed + 0.2f) * (k * k);   // 오른쪽 복도 안으로 쑥
             if (k >= 1f) HideFaceNow();
         }
