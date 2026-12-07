@@ -7,12 +7,13 @@ namespace DeadLetter.UI
     public static class PaperScreens
     {
         /// <summary>
-        /// 시안 03 — 항공우편 봉투 '퇴근 확인서'. 1 = 퇴근(YES), -1 = 계속 근무(NO), 0 = 아직 선택 안 함
+        /// 시안 03 — 항공우편 봉투 확인서. 1 = 예(YES), -1 = 계속 근무(NO), 0 = 아직 선택 안 함
+        /// inGame=false: 메인 메뉴의 게임 종료 / inGame=true: 일시정지의 타이틀로(quitApp=false)·게임 종료(quitApp=true)
         /// </summary>
-        public static int ExitEnvelope(bool inGame)
+        public static int ExitEnvelope(bool inGame, bool quitApp = false)
         {
             Dim(0.55f);
-            const float angle = -1.2f;
+            const float angle = 0f;   // 반듯하게
             Rect env = R(498, 250, 924, 584);
             Matrix4x4 m = GUI.matrix;
             GUIUtility.RotateAroundPivot(angle, env.center);
@@ -26,8 +27,11 @@ namespace DeadLetter.UI
             Rect L(float lx, float ly, float w, float h) => new(x + lx * S, y + ly * S, w * S, h * S);
 
             Text(L(58, 64, 500, 30), Spaced("RETURN TO SENDER"), MonoFont, 18f, Ink);
-            Text(L(56, 96, 600, 80), "퇴근 확인서", Serif, 54f, Ink);
-            Text(L(60, 206, 700, 120), "정말 근무를 마치고\n우체국을 떠나시겠습니까?", Serif, 32f, Ink, TextAnchor.UpperLeft);
+            bool toTitle = inGame && !quitApp;
+            Text(L(56, 96, 600, 80), toTitle ? "근무 중단 확인서" : "퇴근 확인서", Serif, 54f, Ink);
+            Text(L(60, 206, 700, 120), toTitle ? "근무를 멈추고\n타이틀 화면으로 돌아가시겠습니까?"
+                                     : inGame ? "정말 게임을 종료하고\n우체국을 떠나시겠습니까?"
+                                              : "정말 근무를 마치고\n우체국을 떠나시겠습니까?", Serif, 32f, Ink, TextAnchor.UpperLeft);
             Text(L(62, 326, 700, 30), inGame ? Spaced("- 저장되지 않은 오늘의 근무는 사라집니다.") : Spaced("- 배달되지 않은 편지는 반송 처리됩니다."), SerifR, 16f, InkSoft);
 
             // 소인 (NIGHT SHIFT 05:00)
@@ -40,7 +44,7 @@ namespace DeadLetter.UI
             Rect yes = L(344, 440, 186, 84);
             Rect no = L(570, 426, 294, 98);
             bool hy = Hover(yes), hn = Hover(no);
-            StampBox(yes, "퇴근", hy ? StampRed : StampGray, 36f, -3f, "YES");
+            StampBox(yes, toTitle ? "타이틀" : "퇴근", hy ? StampRed : StampGray, toTitle ? 32f : 36f, -3f, "YES");
             StampBox(no, "계속 근무", new Color(StampRed.r, StampRed.g, StampRed.b, hn || !hy ? 1f : 0.65f), 40f, 0.5f, "NO");
             int result = 0;
             if (Click(yes)) result = 1;
@@ -63,9 +67,8 @@ namespace DeadLetter.UI
         /// <summary>근무 수칙 카드 (TAB / 일시정지 메뉴의 '근무 수칙 확인')</summary>
         public static void RulesCard(Rect r, bool withBack)
         {
-            Sheet(r, "paper", -0.8f, 14f);
+            Sheet(r, "paper", 0f, 14f);
             Matrix4x4 m = GUI.matrix;
-            GUIUtility.RotateAroundPivot(-0.8f, r.center);
             float k = r.width / (560f * S);
             Rect L(float lx, float ly, float w, float h) => new(r.x + lx * S * k, r.y + ly * S * k, w * S * k, h * S * k);
             Text(L(40, 32, 400, 24), Spaced("STAFF RULES"), MonoFont, 15f * k, InkSoft);

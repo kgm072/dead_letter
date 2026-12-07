@@ -23,10 +23,13 @@ namespace DeadLetter.UI
         public static float S { get; private set; } = 1f;
         private static Vector2 origin;
 
-        /// <summary>매 OnGUI 처음에 부름: 16:9 기준 크기·여백 계산</summary>
-        public static void Begin()
+        /// <summary>게임 중 UI 크기 (1 = 시안 원래 크기). PC 화면에서 덜 커 보이게 살짝 줄임</summary>
+        public const float GameScale = 0.84f;
+
+        /// <summary>매 OnGUI 처음에 부름: 16:9 기준 크기·여백 계산 (scale: 메인 메뉴는 영상에 맞춰야 해서 1)</summary>
+        public static void Begin(float scale = GameScale)
         {
-            S = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
+            S = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f) * scale;
             origin = new Vector2((Screen.width - 1920f * S) * 0.5f, (Screen.height - 1080f * S) * 0.5f);
         }
 
@@ -93,7 +96,18 @@ namespace DeadLetter.UI
             return sb.ToString();
         }
 
-        private static Color T(Color c) => new(c.r * Tint.r, c.g * Tint.g, c.b * Tint.b, c.a * Tint.a);
+        // ── 전체 톤: 어두운 게임 화면에 맞게 UI 밝기·채도를 낮춤 ──
+        /// <summary>모든 종이·글자에 곱해지는 밝기 (살짝 차가운 회색 → 누런 종이 채도도 같이 내려감)</summary>
+        public static Color Tone = new(0.70f, 0.69f, 0.71f, 1f);
+        /// <summary>도장·펜 같은 색의 채도를 빼는 정도 (0 = 그대로, 1 = 흑백)</summary>
+        public static float Desaturate = 0.35f;
+
+        private static Color T(Color c)
+        {
+            float g = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
+            float r = Mathf.Lerp(c.r, g, Desaturate), gg = Mathf.Lerp(c.g, g, Desaturate), b = Mathf.Lerp(c.b, g, Desaturate);
+            return new(r * Tone.r * Tint.r, gg * Tone.g * Tint.g, b * Tone.b * Tint.b, c.a * Tint.a);
+        }
 
         // ── 그리기 ──
         public static void Fill(Rect r, Color c)
@@ -249,12 +263,14 @@ namespace DeadLetter.UI
         // ── 입력 ──
         public static bool Hover(Rect r) => r.Contains(Event.current.mousePosition);
 
-        public static bool Click(Rect r)
+        /// <summary>왼쪽 클릭. sound=true 면 UI 클릭 소리 (우표처럼 따로 소리를 내는 곳은 false)</summary>
+        public static bool Click(Rect r, bool sound = true)
         {
             Event e = Event.current;
             if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition))
             {
                 e.Use();
+                if (sound) UiSfx.Play(UiSfx.Click);
                 return true;
             }
             return false;

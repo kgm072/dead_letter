@@ -8,7 +8,7 @@ namespace DeadLetter.UI
 {
     /// <summary>
     /// UI 시안 04 — 게임 중 ESC → 클립보드 'TIME CARD' 일시정지 메뉴.
-    ///  근무 재개 / 근무 수칙 확인 / 설정(근무 환경 설정서) / 퇴근하기(퇴근 확인서 → 메인 메뉴)
+    ///  근무 재개 / 설정(근무 환경 설정서) / 타이틀로(확인서 → 메인 메뉴) / 게임 종료(확인서 → 프로그램 종료)
     ///  - 열리면 시간·소리가 멈추고 커서가 보임
     ///  - 계속하기 / ESC 로 닫으면 시간·소리·조작이 그대로 돌아옴
     ///  - 설정: 전체 음량, 마우스 감도, 전체화면/창모드
@@ -28,8 +28,7 @@ namespace DeadLetter.UI
         private CursorLockMode savedLock;
         private bool savedVisible;
         private float volume, sensitivity;
-        private bool confirmQuit;
-        private bool rulesPage;
+        private int confirm;            // 0 = 없음, 1 = 타이틀로 확인, 2 = 게임 종료 확인
         private PaperSettingsForm settings;
         private string pausedAt = "";
         private int openedFrame, closedFrame = -10;
@@ -59,8 +58,7 @@ namespace DeadLetter.UI
         {
             controller = owner;
             open = true;
-            confirmQuit = false;
-            rulesPage = false;
+            confirm = 0;
             pausedAt = $"{ShiftClock.Text} — {(string.IsNullOrEmpty(PlaceName.Current) ? "근무지" : PlaceName.Current)}에서 멈춤";
             openedFrame = Time.frameCount;
             savedTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
@@ -73,12 +71,14 @@ namespace DeadLetter.UI
             AudioListener.pause = true;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+            UiSfx.Play(UiSfx.Flip);   // 클립보드 종이 넘기는 소리
         }
 
         private void Close()
         {
             if (!open) return;
             open = false;
+            UiSfx.Play(UiSfx.Flip);
             closedFrame = Time.frameCount;
             Time.timeScale = savedTimeScale;
             AudioListener.pause = savedAudioPause;
@@ -94,8 +94,7 @@ namespace DeadLetter.UI
             bool settingsOpen = settings != null && settings.IsOpen;
             if (kb != null && kb.escapeKey.wasPressedThisFrame && Time.frameCount != openedFrame && !settingsOpen)
             {
-                if (confirmQuit) confirmQuit = false;
-                else if (rulesPage) rulesPage = false;
+                if (confirm != 0) { confirm = 0; UiSfx.Play(UiSfx.Flip); }
                 else Close();
             }
             // 혹시 다른 스크립트가 커서를 다시 잠그면 풀어 둠
@@ -122,24 +121,18 @@ namespace DeadLetter.UI
 
             PaperUI.Dim(0.62f);
 
-            if (confirmQuit)
+            if (confirm != 0)
             {
-                int r = PaperScreens.ExitEnvelope(true);
-                if (r > 0) GoToMainMenu();
-                else if (r < 0) confirmQuit = false;
-                return;
-            }
-
-            if (rulesPage)
-            {
-                PaperScreens.RulesCard(PaperUI.R(620, 120, 680, 820), true);
+                bool quitApp = confirm == 2;
+                int r = PaperScreens.ExitEnvelope(true, quitApp);
+                if (r > 0) { if (quitApp) QuitGame(); else GoToMainMenu(); }
+                else if (r < 0) confirm = 0;
                 return;
             }
 
             // 클립보드
             Rect board = PaperUI.R(640, 36, 640, 1004);
-            Matrix4x4 m = GUI.matrix;
-            GUIUtility.RotateAroundPivot(1.2f, board.center);
+            Matrix4x4 m = GUI.matrix;   // 기울이지 않고 반듯하게
             PaperUI.Sheet(board, "wood", 0f, 18f);
             Rect paper = new(board.x + 34f * S, board.y + 78f * S, board.width - 68f * S, board.height - 112f * S);
             PaperUI.Image(paper, "paper", Color.white);
@@ -160,8 +153,8 @@ namespace DeadLetter.UI
             PaperUI.Text(L(38, 140, 520, 44), pausedAt, PaperUI.SerifR, 26f, PaperUI.PenBlue);
             PaperUI.Fill(L(36, 198, 496, 3), PaperUI.Ink);
 
-            string[] ko = { "근무 재개", "근무 수칙 확인", "설정", "퇴근하기" };
-            string[] en = { "", "RULES", "OPTIONS", "MAIN MENU" };
+            string[] ko = { "근무 재개", "설정", "타이틀로", "게임 종료" };
+            string[] en = { "", "OPTIONS", "MAIN MENU", "QUIT GAME" };
             int clicked = -1;
             for (int i = 0; i < 4; i++)
             {
@@ -188,12 +181,12 @@ namespace DeadLetter.UI
             switch (clicked)
             {
                 case 0: Close(); break;
-                case 1: rulesPage = true; break;
-                case 2:
+                case 1:
                     settings ??= new PaperSettingsForm();
                     settings.Open();
                     break;
-                case 3: confirmQuit = true; break;
+                case 2: confirm = 1; UiSfx.Play(UiSfx.Flip); break;
+                case 3: confirm = 2; UiSfx.Play(UiSfx.Flip); break;
             }
         }
 
@@ -215,6 +208,20 @@ namespace DeadLetter.UI
                 if (strokes >= 4) PaperUI.Fill(new Rect(x + gw * 0.12f, top + h * 0.42f, t, h * 0.58f), pen); // 왼쪽 아래 세로
                 if (strokes >= 5) PaperUI.Fill(new Rect(x - 2f * S, top + h - t, gw + 4f * S, t), pen);       // 아래 가로
             }
+        }
+
+        private void QuitGame()
+        {
+            Close();
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
+            PlayerPrefs.Save();
+            Debug.Log("Exit requested from the DEAD LETTER pause menu.");
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         private void GoToMainMenu()

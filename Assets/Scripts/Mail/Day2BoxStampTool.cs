@@ -45,7 +45,10 @@ namespace DeadLetter.Mail
         public void Interact(GameObject interactor)
         {
             if (CanInteract(interactor))
+            {
                 Day2BoxStampSelection.Select(pictogram);
+                DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Tear);   // 도장 집기
+            }
         }
 
         public void Configure(LetterStamp newPictogram)

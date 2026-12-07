@@ -50,6 +50,7 @@ namespace DeadLetter.Mail
                 return;
 
             workspaceOpen = true;
+            DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Flip);
             taskState.SetWorkstationViewOpen(true);
             selectedTool = WorkTool.None;
             lockedController = interactor.GetComponent<FirstPersonController>();
@@ -190,12 +191,14 @@ namespace DeadLetter.Mail
                 if (stampArea.Contains(e.mousePosition) && holdingStamp)
                 {
                     taskState.ToggleStamp(GetSelectedStamp(selectedTool));
+                    DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Click, 0.7f);   // 우표 붙이기/떼기
                     selectedTool = WorkTool.None;   // 붙이고 나면 손에서 내려놓음 (커서에 계속 따라다니지 않게)
                     e.Use();
                 }
                 else if (postmarkArea.Contains(e.mousePosition) && selectedTool == WorkTool.Postmark)
                 {
-                    if (taskState.PostmarkApplied) taskState.RemovePostmark(); else taskState.ApplyPostmark();
+                    if (taskState.PostmarkApplied) { taskState.RemovePostmark(); DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Click, 0.7f); }
+                    else { taskState.ApplyPostmark(); DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Thunk); }   // 쾅 날인
                     selectedTool = WorkTool.None;   // 날인하면 도장을 내려놓음
                     e.Use();
                 }
@@ -321,8 +324,12 @@ namespace DeadLetter.Mail
                     sel ? new Color(1f, 0.62f, 0.45f, 1f) : cream, TextAnchor.MiddleCenter);
                 if (sel)
                     DeadLetter.UI.PaperUI.StampBox(new Rect(tile.x - 12f * S, tile.y + 150f * S - 154f * S, 64f * S, 32f * S), "선택", red, 17f, -14f, null, null, 2.5f);
-                if (DeadLetter.UI.PaperUI.Click(tile))
+                if (DeadLetter.UI.PaperUI.Click(tile, false))
+                {
                     selectedTool = sel ? WorkTool.None : k.Tool;
+                    // 우표를 집을 때 뜯는 소리 (내려놓을 때는 UI 소리)
+                    DeadLetter.UI.UiSfx.Play(sel ? DeadLetter.UI.UiSfx.Click : DeadLetter.UI.UiSfx.Tear);
+                }
             }
 
             // 편지용 도장
@@ -482,6 +489,7 @@ namespace DeadLetter.Mail
 
         private void CloseWorkspace()
         {
+            if (workspaceOpen) DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Flip);
             workspaceOpen = false;
             selectedTool = WorkTool.None;
             if (taskState != null)

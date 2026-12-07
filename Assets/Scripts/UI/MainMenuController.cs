@@ -41,6 +41,14 @@ namespace DeadLetter.UI
         private int resolutionIndex;
         private Text resolutionValue;
 
+        // ── 타이틀 배경: 인게임 맵 스샷 + 전등 깜빡임/암전 ──
+        private const string MapBackgroundPath = "DeadLetter/TitleBG/title_bg";
+        private const float MapBaseBrightness = 0.85f;
+        private const float MapMinLight = 0.3f;     // 암전 때 남는 밝기 (0 = 완전 검정)
+        private RawImage mapImage;
+        private float mapLight = 1f;
+        private AudioSource buzzAudio;
+
         private void Awake()
         {
             Cursor.lockState = CursorLockMode.None;
@@ -57,6 +65,11 @@ namespace DeadLetter.UI
             CreateEventSystem();
             CreateInterface();
             PreviewAudio();
+            if (mapImage != null)
+            {
+                CreateFlickerSounds();
+                StartCoroutine(LightRoutine());
+            }
         }
 
         // ── UI 시안 01~03 (종이 메뉴) ──
@@ -68,20 +81,24 @@ namespace DeadLetter.UI
 
         private void Update()
         {
+            UpdateMapLight();
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null || transitionStarted)
                 return;
 
             if (page == PaperPage.Main)
             {
-                if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame) selectedTag = (selectedTag + 2) % 3;
-                if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame) selectedTag = (selectedTag + 1) % 3;
+                if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame) { selectedTag = (selectedTag + 2) % 3; UiSfx.Play(UiSfx.Click, 0.6f); }
+                if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame) { selectedTag = (selectedTag + 1) % 3; UiSfx.Play(UiSfx.Click, 0.6f); }
                 if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
+                {
+                    UiSfx.Play(UiSfx.Click);
                     ChooseTag(selectedTag);
+                }
             }
             else if (page == PaperPage.Exit)
             {
-                if (keyboard.escapeKey.wasPressedThisFrame) page = PaperPage.Main;
+                if (keyboard.escapeKey.wasPressedThisFrame) { page = PaperPage.Main; UiSfx.Play(UiSfx.Flip); }
             }
             else if (page == PaperPage.Options && (settingsForm == null || !settingsForm.IsOpen))
                 page = PaperPage.Main;
@@ -98,13 +115,13 @@ namespace DeadLetter.UI
                     settingsForm.Open();
                     page = PaperPage.Options;
                     break;
-                case 2: page = PaperPage.Exit; break;
+                case 2: page = PaperPage.Exit; UiSfx.Play(UiSfx.Flip); break;
             }
         }
 
         private void OnGUI()
         {
-            PaperUI.Begin();
+            PaperUI.Begin(1f);   // 타이틀 영상 위치에 맞춘 화면이라 크기는 그대로
             float S = PaperUI.S;
             GUI.depth = 0;
 
@@ -114,7 +131,9 @@ namespace DeadLetter.UI
             bool interactive = page == PaperPage.Main && !transitionStarted;
 
             // 영상 속 예전 메뉴 글씨(START / OPTIONS / EXIT) 가리기 — 영상 바탕이 검은색이라 티 안 남
-            PaperUI.Fill(PaperUI.R(120, 560, 320, 340), Color.black);
+            // (맵 배경이 있을 때는 영상 합성 셰이더가 그 자리를 지워 주므로 검은 상자를 안 그림)
+            if (mapImage == null)
+                PaperUI.Fill(PaperUI.R(120, 560, 320, 340), Color.black);
 
             // '수취인 불명' 도장: 처음엔 없고, 출근(게임 시작)을 누르면 '쾅' 찍힌 뒤 시작
             if (stampTime >= 0f)
@@ -239,6 +258,92 @@ namespace DeadLetter.UI
             videoPlayer.Prepare();
         }
 
+        // ── 전등 깜빡임 / 암전 ──
+        // 암전 때도 배경이 완전히 까맣게 되지 않고 MapMinLight 만큼은 보임. 소리는 게임 속 복도 깜빡임과 같은 '지지직'
+        private IEnumerator LightRoutine()
+        {
+            yield return new WaitForSecondsRealtime(1.5f);
+            while (true)
+            {
+                yield return new WaitForSecondsRealtime(Random.Range(3.5f, 8f));
+                StartBuzz();
+                if (Random.value < 0.55f)
+                {
+                    // 짧게 두세 번 깜빡
+                    int n = Random.Range(2, 5);
+                    for (int i = 0; i < n; i++)
+                    {
+                        SetLight(Random.Range(0.05f, 0.25f));
+                        yield return new WaitForSecondsRealtime(Random.Range(0.04f, 0.11f));
+                        SetLight(1f);
+                        yield return new WaitForSecondsRealtime(Random.Range(0.05f, 0.16f));
+                    }
+                }
+                else
+                {
+                    // 버벅이다가 꺼짐(암전) → 잠깐 뒤 다시 버벅이며 켜짐
+                    for (int i = 0; i < 2; i++)
+                    {
+                        SetLight(0.15f);
+                        yield return new WaitForSecondsRealtime(0.06f);
+                        SetLight(0.8f);
+                        yield return new WaitForSecondsRealtime(Random.Range(0.05f, 0.12f));
+                    }
+                    SetLight(0f);
+                    yield return new WaitForSecondsRealtime(Random.Range(0.8f, 2.2f));
+                    SetLight(0.6f);
+                    yield return new WaitForSecondsRealtime(0.07f);
+                    SetLight(0.02f);
+                    yield return new WaitForSecondsRealtime(Random.Range(0.15f, 0.35f));
+                    SetLight(1f);
+                }
+                yield return new WaitForSecondsRealtime(0.08f);
+                StopBuzz();
+            }
+        }
+
+        private void SetLight(float value)
+        {
+            mapLight = value;
+            // 게임과 같이: 어두울 때는 소리도 조금 작게
+            if (buzzAudio != null && buzzAudio.isPlaying) buzzAudio.volume = BuzzVolume * (value < 0.5f ? 0.6f : 1f);
+        }
+
+        private float BuzzVolume => 0.35f * Mathf.Clamp01(PlayerPrefs.GetFloat(SfxVolumePreference, 0.75f));
+
+        private void StartBuzz()
+        {
+            if (buzzAudio == null || transitionStarted) return;
+            buzzAudio.volume = BuzzVolume;
+            buzzAudio.time = Random.Range(0f, 0.8f);
+            buzzAudio.Play();
+        }
+
+        private void StopBuzz()
+        {
+            if (buzzAudio != null && buzzAudio.isPlaying) buzzAudio.Stop();
+        }
+
+        private void UpdateMapLight()
+        {
+            if (mapImage == null) return;
+            if (transitionStarted) StopBuzz();
+            // 켜져 있을 때도 형광등처럼 아주 살짝 떨림
+            float hum = mapLight > 0.5f ? 1f - Mathf.PerlinNoise(Time.unscaledTime * 7f, 0.3f) * 0.06f : 1f;
+            float b = MapBaseBrightness * Mathf.Lerp(MapMinLight, 1f, Mathf.Clamp01(mapLight)) * hum;
+            mapImage.color = new Color(b, b, b * 1.02f, 1f);
+        }
+
+        /// <summary>게임 속 복도 깜빡임과 같은 '지지직' 소리</summary>
+        private void CreateFlickerSounds()
+        {
+            buzzAudio = gameObject.AddComponent<AudioSource>();
+            buzzAudio.playOnAwake = false;
+            buzzAudio.loop = true;
+            buzzAudio.spatialBlend = 0f;
+            buzzAudio.clip = DeadLetter.Atmosphere.HorrorEvents.CreateLightBuzzClip();
+        }
+
         private static void CreateEventSystem()
         {
             if (FindAnyObjectByType<EventSystem>() != null)
@@ -263,6 +368,26 @@ namespace DeadLetter.UI
             scaler.matchWidthOrHeight = 0.5f;
             canvasObject.AddComponent<GraphicRaycaster>();
 
+            // 맨 뒤: 인게임 맵 스샷 (화면을 꽉 채움). 없으면 예전처럼 검은 바탕
+            Texture2D mapTexture = Resources.Load<Texture2D>(MapBackgroundPath);
+            Shader screenShader = Shader.Find("DeadLetter/UI/TitleVideoScreen");
+            if (screenShader == null) screenShader = Resources.Load<Shader>("DeadLetter/Shaders/TitleVideoScreen");
+            if (mapTexture != null && screenShader != null)
+            {
+                GameObject mapObject = new GameObject("Map Background");
+                mapObject.transform.SetParent(canvasObject.transform, false);
+                mapImage = mapObject.AddComponent<RawImage>();
+                mapImage.texture = mapTexture;
+                mapImage.raycastTarget = false;
+                mapImage.color = new Color(MapBaseBrightness, MapBaseBrightness, MapBaseBrightness, 1f);
+                RectTransform mr = mapImage.rectTransform;
+                mr.anchorMin = mr.anchorMax = new Vector2(0.5f, 0.5f);
+                mr.sizeDelta = new Vector2(1920f, 1080f);
+                AspectRatioFitter mapFit = mapObject.AddComponent<AspectRatioFitter>();
+                mapFit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                mapFit.aspectRatio = mapTexture.width / (float)mapTexture.height;
+            }
+
             GameObject contentObject = new GameObject("16:9 Menu Content");
             contentObject.transform.SetParent(canvasObject.transform, false);
             RectTransform content = contentObject.AddComponent<RectTransform>();
@@ -278,6 +403,13 @@ namespace DeadLetter.UI
             videoImage.color = Color.white;
             videoImage.raycastTarget = false;
             Stretch(videoImage.rectTransform);
+            if (mapImage != null)
+            {
+                // 영상의 검은 바탕은 비치고 로고·편지만 맵 위에 겹치게, 예전 메뉴 글씨 자리는 지움
+                Material screenMat = new Material(screenShader) { name = "Title Video Screen" };
+                screenMat.SetVector("_HideRect", new Vector4(120f / 1920f, 1f - 900f / 1080f, 440f / 1920f, 1f - 560f / 1080f));
+                videoImage.material = screenMat;
+            }
             // 원래 영상(로고 + 빙글빙글 도는 편지)은 그대로 보여 주고, 영상 속 START/OPTIONS/EXIT 글씨만
             // 새 꼬리표 메뉴(OnGUI)로 덮는다
 

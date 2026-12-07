@@ -177,6 +177,9 @@ namespace DeadLetter.Atmosphere
             RemoveGlassFrames();
             player = FindAnyObjectByType<FirstPersonController>();
             if (player != null) playerController = player.GetComponent<CharacterController>();
+            // 방마다 바닥 높이가 조금씩 달라(예: 탕비실) 문턱에서 걸리던 것 → 40cm 턱까지는 그냥 넘어감
+            if (playerController != null && playerController.stepOffset < 0.4f) playerController.stepOffset = 0.4f;
+            if (player != null && player.GetComponent<PlayerBumpLogger>() == null) player.gameObject.AddComponent<PlayerBumpLogger>();
             taskState = FindAnyObjectByType<LetterTaskState>();
             ready = player != null && ReadRooms();
             if (!ready)
@@ -188,6 +191,7 @@ namespace DeadLetter.Atmosphere
             CollectLights();
             CreateBuzz();
             CreateEndless();
+            ReadMapFloor();
         }
 
         /// <summary>
@@ -307,6 +311,7 @@ namespace DeadLetter.Atmosphere
             UpdateStare();
             UpdateFlicker(now, room);
             UpdateEndless(now, p);
+            UpdateSafety();
 
             // 지도 방해: 방 바뀔 때 지지직(이동이 끝나면 바로 풀림) / 끝없는 복도
             MapInterference = Mathf.Max(EndlessHorrorActive ? 1f : 0f, Mathf.Clamp01(SwapGlitchStrength() * 1.5f));
@@ -324,6 +329,13 @@ namespace DeadLetter.Atmosphere
             entryDoorRoom = doorRoom;
             lastRoom = doorRoom;
             Room door = rooms[doorRoom];
+            // 끝없는 복도(전조·돌입·풀리는 중)와 방 바꾸기가 겹치면 화면이 캄캄한 채 벽 속에 끼던 문제
+            // → 끝없는 복도 중에는 방을 바꾸지 않고, 전조·돌입이면 바로 풀어 줌
+            if (EndlessBusy)
+            {
+                if (endlessPhase == EndlessPhase.Precursor || endlessPhase == EndlessPhase.Active) BeginRecover();
+                return;
+            }
             if (!door.swappable || !(DebugForceSwap || roomSwapEnabled && Day >= roomSwapFromDay)) return;
             if (!DebugForceSwap && Random.value > roomSwapChance) return;   // 매번이 아니라 가끔만
 
@@ -331,8 +343,11 @@ namespace DeadLetter.Atmosphere
             if (target == doorRoom) return;
             Teleport(rooms[doorRoom], rooms[target]);
             lastRoom = target;
+            DelayEndlessAfterTeleport();
             StartGlitch();
-            if (rooms[target].door != null) rooms[target].door.OpenFrom(player.gameObject);
+            // 옮겨진 방의 문은 닫힌 채로 (열려 있으면 어색함). 들어올 때 연 원래 문도 바로 닫아 둠
+            if (rooms[target].door != null) rooms[target].door.SnapClosed();
+            if (door.door != null) door.door.SnapClosed();
         }
 
         private int PickRoomFor(int doorRoom)
@@ -364,7 +379,9 @@ namespace DeadLetter.Atmosphere
             if (entryDoorRoom >= 0 && entryDoorRoom != physicalRoom && physicalRoom >= 0)
             {
                 // 다른 방으로 보내졌던 경우: 들어왔던 문 앞 복도로 돌려보낸다
+                if (endlessPhase != EndlessPhase.Idle) ResetEndless();   // 혹시 남아 있던 끝없는 복도 효과는 즉시 정리
                 Teleport(rooms[physicalRoom], rooms[entryDoorRoom]);
+                DelayEndlessAfterTeleport();
                 exitDoor = entryDoorRoom;
                 StartGlitch();
             }
@@ -645,7 +662,8 @@ namespace DeadLetter.Atmosphere
             return c;
         }
 
-        private void CreateBuzz()
+        /// <summary>형광등 깜빡일 때 '지지직' 소리 (게임·타이틀 화면이 같이 씀)</summary>
+        public static AudioClip CreateLightBuzzClip()
         {
             const int rate = 44100;
             int count = (int)(rate * 1.5f);
@@ -668,6 +686,12 @@ namespace DeadLetter.Atmosphere
             }
             AudioClip clip = AudioClip.Create("Light Buzz (지지직)", count, 1, rate, false);
             clip.SetData(data, 0);
+            return clip;
+        }
+
+        private void CreateBuzz()
+        {
+            AudioClip clip = CreateLightBuzzClip();
             buzz = gameObject.AddComponent<AudioSource>();
             buzz.clip = clip;
             buzz.loop = true;

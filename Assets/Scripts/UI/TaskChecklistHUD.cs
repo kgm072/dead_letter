@@ -33,7 +33,10 @@ namespace DeadLetter.UI
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null && keyboard.tabKey.wasPressedThisFrame && !Day2ClassificationSlip.AnyOpen &&
                 !InGamePauseMenu.IsOpen && Cursor.lockState == CursorLockMode.Locked)
+            {
                 noteExpanded = !noteExpanded;
+                UiSfx.Play(UiSfx.Flip);   // 메모지 넘기는 소리
+            }
             if (taskState != null) ShiftClock.Track(taskState.CurrentDay);
             // 끝없는 복도에 '완전히' 들어간 뒤에만 깨짐 + 어두워짐 (전조 단계에서는 그대로)
             bool endless = DeadLetter.Atmosphere.HorrorEvents.EndlessFullyActive;

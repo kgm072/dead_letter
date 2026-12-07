@@ -21,7 +21,7 @@ namespace DeadLetter.EditorTools
     public static class DeadLetterAutoSetup
     {
         // 패치할 때마다 올린다. 프로젝트에 저장된 번호보다 크면 자동 설정을 한 번 실행한다.
-        private const int SetupVersion = 55;
+        private const int SetupVersion = 66;
         private const string VersionFile = "Assets/Editor/DeadLetterAutoSetup.version.txt";
         private const string ShaderName = "DeadLetter/FlatDark";
         private static readonly string[] RendererDataPaths =
@@ -90,6 +90,16 @@ namespace DeadLetter.EditorTools
                        || !text.Contains(CounterRedoSetup.Marker)
                        || !text.Contains(ConveyorClearSetup.Marker)
                        || !text.Contains(Day23ObjectSetup.Marker)
+                       || !text.Contains(MapFixV85Setup.Marker)
+                       || !text.Contains(MapFixV85Setup.EmbedMarker)
+                       || !text.Contains(MapFixV85Setup.DimMarker)
+                       || !text.Contains(MapFixV85Setup.RevertMarker)
+                       || !text.Contains(MapFixV85Setup.DoorwayMarker)
+                       || !text.Contains(MapFixV85Setup.LowObstacleMarker)
+                       || !text.Contains(MapFixV85Setup.PantryFloorMarker)
+                       || !text.Contains(MapFixV85Setup.V99Marker)
+                       || !text.Contains(MapFixV85Setup.V101Marker)
+                       || !text.Contains(MapFixV85Setup.LintelMarker)
                        || !HorrorEventsSetup.IsInstalled(text);
             }
             catch { return false; }
@@ -157,6 +167,17 @@ namespace DeadLetter.EditorTools
                 Step("창구 키보드 줄이기", () => Debug.Log("[DeadLetterAutoSetup] " + KeyboardForceSetup.Run()));
                 Step("창구·상자 수정 다시 실행(결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + CounterRedoSetup.Run()));
                 Step("컨베이어 위 상자 지우기(결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + ConveyorClearSetup.Run()));
+                Step("복도 천장 등/탕비실 선반 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.Run()));
+                Step("복도 천장 등 천장에 살짝 묻기", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunLampEmbed()));
+                Step("복도 조명 밝기 낮추기", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunCorridorDim()));
+                // v91 의 임시 맵 바닥 정리는 문을 못 지나가게 만들어서 자동 실행에서 빼고 되돌림
+                Step("임시 맵 바닥 원래대로 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunRevertOldFloors()));
+                Step("문 통로 걸림 없애기 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunClearDoorways()));
+                Step("문 앞 낮은 턱 없애기 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunClearLowObstacles()));
+                Step("탕비실 바닥 높이 맞추기 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunAlignPantryFloor()));
+                Step("문 근처 충돌 되돌리기/탕비실 바닥 보이는 것만 올리기 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunV99()));
+                Step("탕비실 가구 판정 정확히 원래대로 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunV101()));
+                Step("문 윗틀 높이 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunRaiseLintels()));
 
                 if (ok)
                 {

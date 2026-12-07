@@ -60,6 +60,8 @@ namespace DeadLetter.Mail
                 Vector3.Distance(viewer.position, transform.position) > 4f ||
                 UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
+                if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
+                    DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Flip);
                 panelOpen = false;
                 return;
             }
@@ -73,8 +75,7 @@ namespace DeadLetter.Mail
             for (int i = 0; i < PanelStamps.Length; i++)
             {
                 if (!keys[i].wasPressedThisFrame && !pad[i].wasPressedThisFrame) continue;
-                if (dayCycle.TryToggleBoxPictogram(PanelStamps[i]))
-                    Refresh();
+                ToggleWithSound(PanelStamps[i]);
             }
         }
 
@@ -188,15 +189,27 @@ namespace DeadLetter.Mail
             LetterStamp selected = Day2BoxStampSelection.Selected;
             if (selected != LetterStamp.None && dayCycle != null)
             {
-                if (dayCycle.TryToggleBoxPictogram(selected))
-                    Refresh();
+                ToggleWithSound(selected);
                 Day2BoxStampSelection.Clear();
                 return;
             }
             // 도장을 하나씩 집어 오지 않아도 되게: 박스를 누르면 도장 고르기 창을 열고 닫음
             panelOpen = !panelOpen;
+            DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Flip);
             viewer = interactor != null ? interactor.transform : null;
             Day2BoxStampSelection.Clear();
+        }
+
+        /// <summary>박스 도장 고르기(우표 뜯는 소리) → 찍히면 '쾅', 지우면 소리 없음</summary>
+        private void ToggleWithSound(LetterStamp stamp)
+        {
+            DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Tear);
+            bool before = dayCycle.CurrentPackageRequest != null && (dayCycle.CurrentPackageRequest.AppliedBoxPictograms & stamp) == stamp;
+            if (dayCycle.TryToggleBoxPictogram(stamp))
+            {
+                if (!before) DeadLetter.UI.UiSfx.PlayDelayed(DeadLetter.UI.UiSfx.Thunk, 0.12f);
+                Refresh();
+            }
         }
 
         public void ConfigureMarks(

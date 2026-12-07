@@ -28,6 +28,16 @@ namespace DeadLetter.Interaction
         private bool locked;
 
         public bool IsLocked => locked;
+
+        /// <summary>씬에 있는 모든 문 (끼임 안전장치가 문 근처인지 볼 때 씀)</summary>
+        public static readonly System.Collections.Generic.List<HingedDoor> All = new();
+        private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        private void OnDisable() => All.Remove(this);
+
+        /// <summary>열려 있거나 아직 다 닫히지 않은 중</summary>
+        public bool IsOpenOrMoving => isOpen || (hinge != null && Quaternion.Angle(hinge.localRotation, closedRotation) > 1f);
+        /// <summary>문짝 가운데 (월드)</summary>
+        public Vector3 WorldCenter => hinge != null ? DoorCenter : transform.position;
         public void SetLocked(bool value) { locked = value; if (value) CloseDoor(); }
 
         /// <summary>닫고 영원히 잠금 — 상호작용 표시도 사라짐 (비밀의 방: 탈출 불가)</summary>
@@ -126,12 +136,35 @@ namespace DeadLetter.Interaction
 
         private bool soundState, soundStateReady;
 
+        // 열려 있는(또는 열리는 중인) 문짝은 플레이어 몸에 걸리지 않게 → 문을 지날 때 문짝·모서리에 걸려 느려지던 것
+        private Collider[] leafColliders;
+        private CharacterController playerBody;
+        private bool ignoringPlayer;
+
+        private void UpdatePlayerPassThrough()
+        {
+            if (playerBody == null)
+            {
+                var fp = FindAnyObjectByType<DeadLetter.Player.FirstPersonController>();
+                if (fp != null) playerBody = fp.GetComponent<CharacterController>();
+                if (playerBody == null) return;
+            }
+            leafColliders ??= hinge.GetComponentsInChildren<Collider>(true);
+            // 열려 있거나, 아직 완전히 닫히지 않은 동안은 통과
+            bool pass = isOpen || Quaternion.Angle(hinge.localRotation, closedRotation) > 2f;
+            if (pass == ignoringPlayer) return;
+            ignoringPlayer = pass;
+            foreach (Collider c in leafColliders)
+                if (c != null && c != playerBody) Physics.IgnoreCollision(playerBody, c, pass);
+        }
+
         private void Update()
         {
             if (hinge == null)
                 return;
 
             TryAutoClose();
+            // (v99: 열리는 동안 문짝 통과는 뺌 — 다 열리기 전에 몸이 문을 뚫고 지나가던 문제)
             // 문 여닫는 소리 (상태가 바뀔 때만, 시작 상태는 소리 없음)
             if (!soundStateReady) { soundState = isOpen; soundStateReady = true; }
             else if (soundState != isOpen)
@@ -178,6 +211,15 @@ namespace DeadLetter.Interaction
         public void CloseDoor()
         {
             isOpen = false;
+        }
+
+        /// <summary>소리·움직임 없이 즉시 닫힌 상태로 (방 바꾸기 순간이동용)</summary>
+        public void SnapClosed()
+        {
+            isOpen = false;
+            if (hinge != null) hinge.localRotation = closedRotation;
+            soundState = false;
+            soundStateReady = true;
         }
 
         public static float CalculatePushAngle(Vector3 localInteractor, Vector3 normal, float angle, float positiveSideSign)

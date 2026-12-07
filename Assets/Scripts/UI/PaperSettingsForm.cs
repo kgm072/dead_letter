@@ -9,7 +9,7 @@ namespace DeadLetter.UI
 {
     /// <summary>
     /// 시안 02 — '근무 환경 설정서'. 메인 메뉴와 게임 중 일시정지 메뉴가 같이 쓴다.
-    /// 승인(APPLY)을 찍어야 적용, 반려(BACK)·CLOSE·ESC 는 바꾼 것 버리고 닫기.
+    /// 승인(APPLY)을 찍어야 적용, CLOSE·ESC 는 바꾼 것 버리고 닫기.
     /// </summary>
     public sealed class PaperSettingsForm
     {
@@ -49,12 +49,14 @@ namespace DeadLetter.UI
                 if (resolutions[i].x == Screen.width && resolutions[i].y == Screen.height) resIndex = i;
             IsOpen = true;
             openedFrame = Time.frameCount;
+            UiSfx.Play(UiSfx.Flip);
         }
 
         public void Close()
         {
             if (!IsOpen) return;
             IsOpen = false;
+            UiSfx.Play(UiSfx.Flip);
             // 미리 들려준 소리를 원래대로
             AudioListener.volume = PlayerPrefs.GetFloat(MasterKey, 0.8f);
             PreviewAudio?.Invoke(AudioListener.volume, PlayerPrefs.GetFloat(MusicKey, 0.65f));
@@ -90,7 +92,7 @@ namespace DeadLetter.UI
             }
 
             Dim(0.6f);
-            Sheet(R(398, 64, 1130, 958), "paper", 0.4f);
+            Sheet(R(398, 64, 1130, 958), "paper", 0f);
             Sheet(R(382, 66, 1140, 958), "paper", 0f, 10f);
             Image(R(1408, 14, 40, 112), "paperclip", Color.white, 0f);
 
@@ -147,11 +149,8 @@ namespace DeadLetter.UI
             Text(R(580, 800, 300, 70), "야간 근무자", SerifR, 38f, PenBlue, TextAnchor.MiddleLeft, -3f);
             Text(R(460, 866, 600, 30), "* 승인 도장이 없는 설정은 적용되지 않습니다.", SerifR, 15f, InkSoft);
 
-            Rect back = R(1092, 764, 148, 148);
             Rect apply = R(1282, 744, 178, 178);
-            StampRound(back, "반려", "BACK", Hover(back) ? StampRed : StampGray, 40f, 4f);
             StampRound(apply, "승인", "APPLY", new Color(StampRed.r, StampRed.g, StampRed.b, Hover(apply) ? 1f : 0.8f), 48f, -12f);
-            if (Click(back)) { Close(); return; }
             if (Click(apply)) { Apply(); }
         }
 

@@ -233,12 +233,15 @@ namespace DeadLetter.Atmosphere
                     // 서서히 극도로 어두워짐 (처음 3초)
                     endlessDark = Mathf.Lerp(0f, endlessPrecursorDark, Mathf.SmoothStep(0f, 1f, t / 3f));
                     if (drone != null) drone.volume = 0.12f * endlessDark;
+                    // 전조 중에 복도를 벗어나면(방·교차로) 돌입하지 않고 풀림 → 엉뚱한 자리에서 돌입해 벽 속에 끼던 문제
+                    if (region != Region.Corridor || !PickArm(p, out Vector3 nowAxis) || Vector3.Dot(nowAxis, endlessAxis) < 0.9f) { BeginRecover(); break; }
                     if (t > 1.5f && moving) { StartActive(); break; }                 // 움직이면 돌입
                     if (Time.time - endlessLastInput > endlessIdleEscape) { BeginRecover(); break; } // 가만히 있으면 탈출
                     if (t > endlessPrecursorTime) BeginRecover();                       // 시간이 지나면 탈출
                     break;
 
                 case EndlessPhase.Active:
+                    if (region == Region.Room) { BeginRecover(); break; }   // 혹시 방 안으로 들어가 있으면 바로 탈출
                     endlessDark = Mathf.MoveTowards(endlessDark, endlessActiveDark * 0.7f, Time.deltaTime * 0.8f);   // 화면 어둡게 덮는 정도 조금 줄임
                     if (drone != null) drone.volume = Mathf.MoveTowards(drone.volume, 0.38f, Time.deltaTime * 0.3f);
                     // 걸을수록 복도가 늘어나 보이게 (돌입 직후 조금 + 걸은 거리만큼)
@@ -366,6 +369,12 @@ namespace DeadLetter.Atmosphere
             if (buzz != null && buzz.isPlaying && !flickering) buzz.Stop();
         }
 
+        /// <summary>방 바꾸기로 옮겨진 직후에는 한동안 끝없는 복도가 시작되지 않게</summary>
+        private void DelayEndlessAfterTeleport()
+        {
+            endlessNextTry = Mathf.Max(endlessNextTry, Time.time + 10f);
+        }
+
         private void ResetEndless()
         {
             endlessPhase = EndlessPhase.Idle;
@@ -474,14 +483,20 @@ namespace DeadLetter.Atmosphere
             Transform t = player.transform;
             Vector3 pos = t.position;
             if (endlessHavePrev) endlessWalked += Mathf.Abs(Vector3.Dot(pos - endlessPrevPos, endlessAxis));
-            float s = Vector3.Dot(new Vector3(pos.x - hub.x, 0f, pos.z - hub.z), endlessAxis);
+            Vector3 rel = new Vector3(pos.x - hub.x, 0f, pos.z - hub.z);
+            float s = Vector3.Dot(rel, endlessAxis);
             float len = endlessLoopHi - endlessLoopLo;
             if (len > 0.5f && (s > endlessLoopHi || s < endlessLoopLo))
             {
                 float ns = endlessLoopLo + Mathf.Repeat(s - endlessLoopLo, len);
+                // 옆으로는 복도 폭 안쪽으로만 (복도 밖 위치에서 옮겨져 벽 속에 끼지 않게)
+                Vector3 side = new Vector3(endlessAxis.z, 0f, -endlessAxis.x);
+                float lat = Vector3.Dot(rel, side);
+                float maxLat = Mathf.Max(0.2f, corridorHalfWidth - 0.45f);
+                float clampedLat = Mathf.Clamp(lat, -maxLat, maxLat);
                 bool cc = playerController != null && playerController.enabled;
                 if (cc) playerController.enabled = false;
-                t.position = pos + endlessAxis * (ns - s);
+                t.position = pos + endlessAxis * (ns - s) + side * (clampedLat - lat);
                 if (cc) playerController.enabled = true;
                 Physics.SyncTransforms();
             }

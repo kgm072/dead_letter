@@ -73,6 +73,7 @@ namespace DeadLetter.Mail
 
         private void SetOpen(bool value)
         {
+            if (value != open) DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Flip);   // 전표 종이 소리
             open = value;
             if (open)
                 hideAt = Time.unscaledTime + Mathf.Max(displaySeconds, 14f);
