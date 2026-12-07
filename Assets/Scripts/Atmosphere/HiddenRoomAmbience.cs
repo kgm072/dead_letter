@@ -77,23 +77,37 @@ namespace DeadLetter.Atmosphere
                 Debug.Log("[HiddenRoom] 비밀의 방에 들어옴 → 문 닫힘·잠김 (탈출 불가)");
             }
 
-            k = Mathf.MoveTowards(k, inside ? 1f : 0f, Time.deltaTime * (inside ? 0.7f : 2f));
+            // Do not let the global bloom or white overlay linger in the adjacent workshop.
+            k = inside ? Mathf.MoveTowards(k, 1f, Time.deltaTime * 0.7f) : 0f;
             ApplyLight();
         }
 
         private void Find()
         {
+            Renderer floor = null;
+            Renderer ceiling = null;
             foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
-                if (t.name == "비밀의방" && t.TryGetComponent(out Renderer r)) { room = r.bounds; roomFound = true; }
+                if (t.name == "Hidden Room Floor") t.TryGetComponent(out floor);
+                if (t.name == "Hidden Room Ceiling") t.TryGetComponent(out ceiling);
                 if (t.name == "Hidden Room Door Pivot" && t.TryGetComponent(out HingedDoor d)) door = d;
             }
-            if (!roomFound)
-                foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
-                    if (t.name == "Hidden Room Floor" && t.TryGetComponent(out Renderer r))
-                    {
-                        room = r.bounds; room.Expand(new Vector3(0f, 6f, 0f)); roomFound = true;
-                    }
+            // The imported room mesh includes walls and can have a much wider axis-aligned
+            // bound than the walkable room. Only the floor footprint may activate the effect.
+            if (floor != null)
+            {
+                Bounds footprint = floor.bounds;
+                Vector3 min = footprint.min;
+                Vector3 max = footprint.max;
+                min.x += 0.08f;
+                min.z += 0.08f;
+                min.y = footprint.max.y;
+                max.x -= 0.08f;
+                max.z -= 0.08f;
+                max.y = ceiling != null ? Mathf.Max(min.y + 2f, ceiling.bounds.min.y) : min.y + 3.7f;
+                room.SetMinMax(min, max);
+                roomFound = true;
+            }
             if (door == null)
                 foreach (HingedDoor d in FindObjectsByType<HingedDoor>(FindObjectsSortMode.None))
                     if (d.name.Contains("Hidden") || d.name.Contains("비밀")) { door = d; break; }
