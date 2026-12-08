@@ -312,6 +312,7 @@ namespace DeadLetter.Atmosphere
             UpdateFlicker(now, room);
             UpdateEndless(now, p);
             UpdateSafety();
+            UpdateCorridorSound();
 
             // 지도 방해: 방 바뀔 때 지지직(이동이 끝나면 바로 풀림) / 끝없는 복도
             MapInterference = Mathf.Max(EndlessHorrorActive ? 1f : 0f, Mathf.Clamp01(SwapGlitchStrength() * 1.5f));
@@ -387,6 +388,7 @@ namespace DeadLetter.Atmosphere
             }
             entryDoorRoom = -1;
             if (exitDoor >= 0) TryShowFace(exitDoor);
+            if (exitDoor >= 0) TryPlayCorridorSound(exitDoor);
         }
 
         private void Teleport(Room from, Room to)
@@ -781,6 +783,7 @@ namespace DeadLetter.Atmosphere
             ResetEndless();
             StopFlicker();
             HideFaceNow();
+            StopCorridorSound();
         }
     }
 }

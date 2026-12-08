@@ -202,6 +202,9 @@ namespace DeadLetter.DebugTools
             Transform horrorRow2 = CreateRow(content, "Horror Row 2");
             AddButton(horrorRow2, "방 바꾸기 켜기/끄기", () => RunHorror("방 바꾸기 강제 전환", h => { h.DebugForceSwap = !h.DebugForceSwap; return true; }));
             AddButton(horrorRow2, "얼굴 항상/확률", () => RunHorror("얼굴 항상 나오기 전환", h => { h.DebugAlwaysFace = !h.DebugAlwaysFace; return true; }));
+            Transform horrorSoundRow = CreateRow(content, "Horror Sound Row");
+            AddButton(horrorSoundRow, "복도 발소리 듣기", () => RunHorror("복도 발소리 재생", h => h.DebugPlayCorridorSound(false)));
+            AddButton(horrorSoundRow, "문 두드림 듣기", () => RunHorror("문 두드림 재생", h => h.DebugPlayCorridorSound(true)));
 
             // 끝없는 복도
             Transform endlessRow1 = CreateRow(content, "Endless Row 1");
