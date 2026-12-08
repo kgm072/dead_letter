@@ -41,7 +41,7 @@ namespace DeadLetter.UI
 
         private static readonly Dictionary<string, string> Display = new()
         {
-            { "창구", "창구" }, { "작업실", "우편물 작업실" }, { "창고", "창고" }, { "탕비실", "탕비실" }
+            { "창구", "창구" }, { "작업실", "우편물 작업실" }, { "창고", "창고" }, { "탕비실", "탕비실" }, { "비밀의방", "비밀의 방" }
         };
 
         public static string Current

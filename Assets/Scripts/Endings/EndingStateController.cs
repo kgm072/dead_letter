@@ -38,6 +38,8 @@ namespace DeadLetter.Endings
             return true;
         }
         public void Finish() { Playing = false; CanSkip = false; }
+        /// <summary>개발자 모드: 노말 엔딩·액자 조건 없이 텔리마크를 발견한 상태로 (히든방·흰 편지 열 수 있게)</summary>
+        public void DebugDiscover() { FrameLowered = MarksDiscovered = true; LetterOpened = false; }
         public static bool NormalReady(int day, int completed, int required, bool customerActive, bool dialogueActive)
             => day == 3 && required == 5 && completed == required && !customerActive && !dialogueActive;
     }

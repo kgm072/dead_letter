@@ -21,7 +21,7 @@ namespace DeadLetter.EditorTools
     public static class DeadLetterAutoSetup
     {
         // 패치할 때마다 올린다. 프로젝트에 저장된 번호보다 크면 자동 설정을 한 번 실행한다.
-        private const int SetupVersion = 66;
+        private const int SetupVersion = 67;
         private const string VersionFile = "Assets/Editor/DeadLetterAutoSetup.version.txt";
         private const string ShaderName = "DeadLetter/FlatDark";
         private static readonly string[] RendererDataPaths =
@@ -100,6 +100,7 @@ namespace DeadLetter.EditorTools
                        || !text.Contains(MapFixV85Setup.V99Marker)
                        || !text.Contains(MapFixV85Setup.V101Marker)
                        || !text.Contains(MapFixV85Setup.LintelMarker)
+                       || !text.Contains(MapFixV85Setup.HiddenPropsMarker)
                        || !HorrorEventsSetup.IsInstalled(text);
             }
             catch { return false; }
@@ -178,6 +179,7 @@ namespace DeadLetter.EditorTools
                 Step("문 근처 충돌 되돌리기/탕비실 바닥 보이는 것만 올리기 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunV99()));
                 Step("탕비실 가구 판정 정확히 원래대로 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunV101()));
                 Step("문 윗틀 높이 (결과 창 표시)", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunRaiseLintels()));
+                Step("비밀의 방 임시 소품 끄기", () => Debug.Log("[DeadLetterAutoSetup] " + MapFixV85Setup.RunHideHiddenProps()));
 
                 if (ok)
                 {

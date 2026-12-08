@@ -202,9 +202,6 @@ namespace DeadLetter.DebugTools
             Transform horrorRow2 = CreateRow(content, "Horror Row 2");
             AddButton(horrorRow2, "방 바꾸기 켜기/끄기", () => RunHorror("방 바꾸기 강제 전환", h => { h.DebugForceSwap = !h.DebugForceSwap; return true; }));
             AddButton(horrorRow2, "얼굴 항상/확률", () => RunHorror("얼굴 항상 나오기 전환", h => { h.DebugAlwaysFace = !h.DebugAlwaysFace; return true; }));
-            Transform horrorSoundRow = CreateRow(content, "Horror Sound Row");
-            AddButton(horrorSoundRow, "복도 발소리 듣기", () => RunHorror("복도 발소리 재생", h => h.DebugPlayCorridorSound(false)));
-            AddButton(horrorSoundRow, "문 두드림 듣기", () => RunHorror("문 두드림 재생", h => h.DebugPlayCorridorSound(true)));
 
             // 끝없는 복도
             Transform endlessRow1 = CreateRow(content, "Endless Row 1");
@@ -223,6 +220,13 @@ namespace DeadLetter.DebugTools
             AddButton(endlessRow2, "전조 시간", () => RunHorror("전조 최대 시간 변경", h => { h.EndlessPrecursorTime = Cycle(h.EndlessPrecursorTime, 6f, 12f, 20f); return true; }));
             AddButton(endlessRow2, "무입력 탈출", () => RunHorror("무입력 탈출 시간 변경", h => { h.EndlessIdleEscape = Cycle(h.EndlessIdleEscape, 3f, 6f, 10f); return true; }));
             AddButton(endlessRow2, "돌입 시간", () => RunHorror("돌입 지속 시간 변경", h => { h.EndlessActiveTime = Cycle(h.EndlessActiveTime, 12f, 25f, 45f); return true; }));
+
+            // 엔딩 / 히든방
+            AddLabel(content, "엔딩 · 히든방", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
+            Transform endingRow = CreateRow(content, "Ending Row");
+            AddButton(endingRow, "히든방으로 이동", () => RunEnding("히든방 문 열고 안으로 이동 (F1 로 창 닫기)", e => e.DebugEnterHiddenRoom()));
+            AddButton(endingRow, "히든방 문 열기", () => RunEnding("히든방 문 잠금 풀기 (흰 편지 열기 가능)", e => e.DebugUnlockHiddenRoom()));
+            AddButton(endingRow, "노말엔딩 본 기록", () => RunEnding("노말 엔딩 본 기록 켜기/끄기", e => e.DebugToggleNormalSeen()));
 
             AddLabel(content, "※ 버튼은 실제 상태 전이 조건을 통과할 때만 성공합니다.", 13, GetMuted(), 24f, TextAlignmentOptions.Left);
         }
@@ -254,6 +258,15 @@ namespace DeadLetter.DebugTools
             HorrorEvents horror = HorrorEvents.Instance;
             bool success = horror != null && horror.Ready && operation(horror);
             feedbackText.text = success ? $"성공: {label}" : $"실패: {label}" + (horror == null ? " — Horror Events 없음" : "");
+            feedbackText.color = success ? new Color(0.45f, 0.9f, 0.62f, 1f) : new Color(1f, 0.42f, 0.3f, 1f);
+            RefreshStatus();
+        }
+
+        private void RunEnding(string label, Func<DeadLetter.Endings.EndingFlowController, bool> operation)
+        {
+            var ending = FindAnyObjectByType<DeadLetter.Endings.EndingFlowController>();
+            bool success = ending != null && operation(ending);
+            feedbackText.text = success ? $"성공: {label}" : $"실패: {label}" + (ending == null ? " — Ending Flow 없음" : "");
             feedbackText.color = success ? new Color(0.45f, 0.9f, 0.62f, 1f) : new Color(1f, 0.42f, 0.3f, 1f);
             RefreshStatus();
         }

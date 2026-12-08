@@ -943,6 +943,38 @@ namespace DeadLetter.EditorTools
             return msg;
         }
 
+        // ---------------- v103: 비밀의 방 임시 맵 소품(퓨즈박스 등) 끄기 ----------------
+        public const string HiddenPropsMarker = "Hidden Room Graybox Props Off (v103)";
+
+        public static string RunHideHiddenProps()
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.path != ScenePath)
+            {
+                if (scene.isDirty) return "취소됨";
+                scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+            if (scene.GetRootGameObjects().Any(g => g.name == HiddenPropsMarker)) return "이미 적용되어 있습니다.";
+            var log = new StringBuilder();
+            int n = 0;
+            foreach (Transform t in All(scene).ToList())
+            {
+                if (System.Array.IndexOf(DeadLetter.Interaction.DeadLetterRuntimeFixes.HiddenGrayboxProps, t.name) < 0) continue;
+                if (!t.gameObject.activeSelf) continue;
+                Undo.RecordObject(t.gameObject, "Hide Hidden Props");
+                t.gameObject.SetActive(false);   // 지우지 않고 끔 (임시 맵 생성기가 다시 만들지 않게)
+                n++;
+                log.AppendLine("  끔: " + t.name);
+            }
+            var marker = new GameObject(HiddenPropsMarker) { tag = "EditorOnly" };
+            SceneManager.MoveGameObjectToScene(marker, scene);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            string msg = $"비밀의 방 임시 소품·빨간 조명 {n}개 끔 (퓨즈박스·엔진·파이프·공구함)";
+            Debug.Log("[MapFix v103] " + msg + "\n" + log);
+            return msg;
+        }
+
         // (v93: 문을 못 지나가게 만들어 메뉴에서 뺌)
         private static void OldMapCleanupMenu()
         {

@@ -278,6 +278,60 @@ namespace DeadLetter.Endings
             if (!ReadyReferences() || !CanLowerFrame) return false;
             lowering = true; CaptureControls(); StartCoroutine(LowerFrame()); return true;
         }
+        // ---------------- 개발자 모드 (F1) ----------------
+
+        /// <summary>히든방 문 잠금 풀기 + 흰 편지를 열 수 있는 상태로 (노말 엔딩·액자 조건 무시)</summary>
+        public bool DebugUnlockHiddenRoom()
+        {
+            if (state == null || hiddenDoor == null || IsBusy) return false;
+            state.DebugDiscover();
+            hiddenDoor.DebugUnseal();
+            Debug.Log("[Ending] 개발자 모드: 히든방 문 열림 (흰 편지 열기 가능)");
+            return true;
+        }
+
+        /// <summary>히든방 문을 풀고 플레이어를 히든방 안(문 바로 안쪽, 방 가운데를 보게)으로 옮김</summary>
+        public bool DebugEnterHiddenRoom()
+        {
+            if (!DebugUnlockHiddenRoom() || player == null) return false;
+            Bounds room = default;
+            bool found = false;
+            foreach (Transform t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                if (t.name == "비밀의방" && t.TryGetComponent(out Renderer r)) { room = r.bounds; found = true; break; }
+            if (!found)
+                foreach (Transform t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                    if (t.name == "Hidden Room Floor" && t.TryGetComponent(out Renderer r)) { room = r.bounds; found = true; break; }
+            if (!found) return false;
+
+            Vector3 door = hiddenDoor.transform.position;
+            Vector3 inDir = room.center - door; inDir.y = 0f;
+            inDir = Mathf.Abs(inDir.x) > Mathf.Abs(inDir.z) ? new Vector3(Mathf.Sign(inDir.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(inDir.z));
+            Vector3 target = door + inDir * 1.3f;
+            // 바닥 높이: 위에서 아래로 쏴서 잼
+            float floorY = room.min.y;
+            foreach (RaycastHit h in Physics.RaycastAll(new Vector3(target.x, room.min.y + 2f, target.z), Vector3.down, 4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!(h.collider is CharacterController) && h.normal.y > 0.7f) { floorY = Mathf.Max(floorY, h.point.y); }
+            var cc = player.GetComponent<CharacterController>();
+            float feet = cc != null ? player.transform.position.y - cc.bounds.min.y : 0f;
+            bool wasOn = cc != null && cc.enabled;
+            if (cc != null) cc.enabled = false;
+            player.transform.SetPositionAndRotation(new Vector3(target.x, floorY + feet + 0.05f, target.z), Quaternion.LookRotation(inDir, Vector3.up));
+            if (cc != null) cc.enabled = wasOn;
+            Physics.SyncTransforms();
+            Debug.Log("[Ending] 개발자 모드: 히든방 안으로 이동 " + player.transform.position);
+            return true;
+        }
+
+        /// <summary>노말 엔딩을 본 기록 켜기/끄기 (1일차 액자 내리기 조건 테스트용)</summary>
+        public bool DebugToggleNormalSeen()
+        {
+            bool seen = EndingRecords.HasSeen(EndingKind.Normal);
+            if (seen) { PlayerPrefs.DeleteKey(EndingRecords.NormalKey); PlayerPrefs.Save(); }
+            else EndingRecords.Record(EndingKind.Normal);
+            Debug.Log("[Ending] 개발자 모드: 노말 엔딩 본 기록 " + (!seen ? "켬" : "끔"));
+            return true;
+        }
+
         private bool ReadyReferences() => frame != null && marks != null && view != null && player != null && hiddenDoor != null && whiteLetter != null;
 
         private void Update()

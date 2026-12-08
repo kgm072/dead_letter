@@ -40,6 +40,13 @@ namespace DeadLetter.Interaction
         public Vector3 WorldCenter => hinge != null ? DoorCenter : transform.position;
         public void SetLocked(bool value) { locked = value; if (value) CloseDoor(); }
 
+        /// <summary>개발자 모드: 봉인(SealShut)까지 풀고 다시 열 수 있게</summary>
+        public void DebugUnseal()
+        {
+            locked = false;
+            if (!name.StartsWith("Counter Exterior Door")) playerCanOpen = true;
+        }
+
         /// <summary>닫고 영원히 잠금 — 상호작용 표시도 사라짐 (비밀의 방: 탈출 불가)</summary>
         public void SealShut()
         {

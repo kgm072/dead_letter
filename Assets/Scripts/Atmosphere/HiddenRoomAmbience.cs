@@ -9,7 +9,9 @@ namespace DeadLetter.Atmosphere
 {
     /// <summary>
     /// 비밀의 방 연출:
-    ///  - 들어가면 하얀 빛이 아주 강하게 번져서 방 모서리·가장자리가 보이지 않음 (강한 등 + 빛 번짐 + 화면 가장자리 하얗게)
+    ///  - 문을 열면 바로 방이 하얗게 빛남 (강한 등 + 빛 번짐). 화면 하얀 필터는 없음 (UI 는 그대로)
+    ///    방 모델·책상·편지는 조명과 상관없이 스스로 밝게 빛나서(그림자 없음) 벽 모서리 그림자가 생기지 않음 (v103)
+    ///    방 껍데기는 텍스처 없는 흰색 한 가지로 바뀌고, 모서리에 회색 띠를 그리는 SSAO 를 이 방에서만 끔 (v105)
     ///  - 완전히 들어가면 문이 닫히고 잠김. 다시는 문과 상호작용할 수 없음 (탈출 불가)
     /// 게임 시작 때 스스로 생기며 씬 수정은 필요 없다.
     /// </summary>
@@ -27,6 +29,19 @@ namespace DeadLetter.Atmosphere
         private UniversalAdditionalCameraData camData;
         private bool camPostBefore;
         private Texture2D edgeTex;
+        // 방 모델·책상·편지가 조명 그림자 없이 스스로 밝게 빛나게 (벽 모서리 그림자가 안 보이게)
+        private readonly System.Collections.Generic.List<Renderer> roomRenderers = new();
+        private MaterialPropertyBlock mpb;
+        private static readonly int SelfBrightnessId = Shader.PropertyToID("_SelfBrightness");
+        private float appliedSelf = -1f;
+        // 방 껍데기(벽·바닥·천장)는 텍스처 대신 한 가지 흰색으로 → 면이 바뀌는 모서리가 구분되지 않음
+        private Renderer shell;
+        private Texture shellTex;
+        private bool shellFlat;
+        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        // 화면 공간 그림자(SSAO): 모서리마다 회색 띠를 그림 → 이 방에 있는 동안만 끔
+        private readonly System.Collections.Generic.List<ScriptableRendererFeature> ssaoOff = new();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -45,6 +60,8 @@ namespace DeadLetter.Atmosphere
         private void ResetForScene()
         {
             roomFound = false; sealedIn = false; k = 0f; player = null; door = null; nextScan = 0f;
+            RestoreSsao();
+            roomRenderers.Clear(); appliedSelf = -1f; shell = null; shellTex = null; shellFlat = false;
             if (glow != null) Destroy(glow.gameObject);
             if (volume != null) Destroy(volume.gameObject);
             glow = null; volume = null; camData = null;
@@ -77,7 +94,9 @@ namespace DeadLetter.Atmosphere
                 Debug.Log("[HiddenRoom] 비밀의 방에 들어옴 → 문 닫힘·잠김 (탈출 불가)");
             }
 
-            k = Mathf.MoveTowards(k, inside ? 1f : 0f, Time.deltaTime * (inside ? 0.7f : 2f));
+            // 문이 열리는 순간(또는 안에 있으면) 바로 하얗게 — 서서히 번지지 않음 (v106)
+            bool doorOpen = door != null && door.IsOpenOrMoving;
+            k = inside || doorOpen ? 1f : Mathf.MoveTowards(k, 0f, Time.deltaTime * 4f);
             ApplyLight();
         }
 
@@ -97,10 +116,66 @@ namespace DeadLetter.Atmosphere
             if (door == null)
                 foreach (HingedDoor d in FindObjectsByType<HingedDoor>(FindObjectsSortMode.None))
                     if (d.name.Contains("Hidden") || d.name.Contains("비밀")) { door = d; break; }
+            if (roomFound) CollectRoomRenderers();
+        }
+
+        /// <summary>비밀의 방 안에 있는 보이는 물체 (방 모델·책상·편지 등, 문 제외)</summary>
+        private void CollectRoomRenderers()
+        {
+            roomRenderers.Clear();
+            Bounds inner = room;
+            inner.Expand(new Vector3(-0.3f, 0f, -0.3f));
+            foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (r is ParticleSystemRenderer || r.GetComponentInParent<HingedDoor>() != null) continue;
+                if (r.GetComponentInParent<FirstPersonController>() != null) continue;
+                bool isRoom = r.name == "비밀의방";
+                if (isRoom)
+                {
+                    shell = r;
+                    Material sm = r.sharedMaterial;
+                    shellTex = sm != null && sm.HasProperty(BaseMapId) ? sm.GetTexture(BaseMapId) : null;
+                }
+                Vector3 c = r.bounds.center;
+                bool inside = c.x > inner.min.x && c.x < inner.max.x && c.z > inner.min.z && c.z < inner.max.z && c.y > room.min.y - 0.5f && c.y < room.max.y + 0.5f;
+                if (isRoom || inside) roomRenderers.Add(r);
+            }
+        }
+
+        private void ApplySelfBrightness(float v)
+        {
+            if (Mathf.Abs(v - appliedSelf) < 0.01f) return;
+            appliedSelf = v;
+            mpb ??= new MaterialPropertyBlock();
+            foreach (Renderer r in roomRenderers)
+            {
+                if (r == null) continue;
+                r.GetPropertyBlock(mpb);
+                mpb.SetFloat(SelfBrightnessId, v);
+                if (r == shell)
+                {
+                    // 반쯤 들어오면 방 껍데기를 텍스처 없는 따뜻한 흰색 한 가지로 (모서리·이음매가 안 보임)
+                    bool flat = v > 0.5f;
+                    if (flat)
+                    {
+                        mpb.SetTexture(BaseMapId, Texture2D.whiteTexture);
+                        mpb.SetColor(BaseColorId, new Color(1f, 0.985f, 0.95f, 1f));
+                    }
+                    else if (shellFlat)
+                    {
+                        if (shellTex != null) mpb.SetTexture(BaseMapId, shellTex);
+                        mpb.SetColor(BaseColorId, r.sharedMaterial != null && r.sharedMaterial.HasProperty(BaseColorId) ? r.sharedMaterial.GetColor(BaseColorId) : Color.white);
+                    }
+                    shellFlat = flat;
+                }
+                r.SetPropertyBlock(mpb);
+            }
         }
 
         private void ApplyLight()
         {
+            ApplySelfBrightness(1f);  // 방은 항상 그림자 없이 고르게 밝음 (문을 열면 처음부터 하얗게 보임)
+            if (k > 0.05f) DisableSsao(); else RestoreSsao();
             if (k <= 0.001f)
             {
                 if (glow != null) glow.enabled = false;
@@ -149,19 +224,7 @@ namespace DeadLetter.Atmosphere
             }
         }
 
-        private void OnGUI()
-        {
-            if (k <= 0.001f) return;
-            if (edgeTex == null) edgeTex = MakeEdgeTexture();
-            GUI.depth = 20;
-            Color prev = GUI.color;
-            // 가장자리부터 하얗게 번져서 방 모서리가 안 보이게
-            GUI.color = new Color(1f, 0.98f, 0.94f, k * (0.92f + 0.05f * Mathf.Sin(Time.time * 2.3f)));
-            GUI.DrawTexture(new Rect(-Screen.width * 0.05f, -Screen.height * 0.05f, Screen.width * 1.1f, Screen.height * 1.1f), edgeTex);
-            GUI.color = new Color(1f, 0.98f, 0.94f, k * 0.18f);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-            GUI.color = prev;
-        }
+        // (v106: 화면 전체에 씌우던 하얀 필터는 뺌 — UI 가 하얗게 바래지 않게)
 
         private static Texture2D MakeEdgeTexture()
         {
@@ -181,8 +244,40 @@ namespace DeadLetter.Atmosphere
             return t;
         }
 
+        /// <summary>URP 렌더러의 SSAO(화면 공간 주변광 가림) 기능을 잠시 끔 — 끝나면 반드시 되돌림</summary>
+        private void DisableSsao()
+        {
+            if (ssaoOff.Count > 0) return;
+            var asset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (asset == null) return;
+            var field = typeof(UniversalRenderPipelineAsset).GetField("m_RendererDataList",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (field?.GetValue(asset) is not ScriptableRendererData[] list) return;
+            foreach (ScriptableRendererData data in list)
+            {
+                if (data == null) continue;
+                foreach (ScriptableRendererFeature f in data.rendererFeatures)
+                    if (f != null && f.isActive && f.GetType().Name.Contains("ScreenSpaceAmbientOcclusion"))
+                    {
+                        f.SetActive(false);
+                        ssaoOff.Add(f);
+                    }
+            }
+        }
+
+        private void RestoreSsao()
+        {
+            foreach (ScriptableRendererFeature f in ssaoOff)
+                if (f != null) f.SetActive(true);
+            ssaoOff.Clear();
+        }
+
+        private void OnApplicationQuit() => RestoreSsao();
+        private void OnDisable() => RestoreSsao();
+
         private void OnDestroy()
         {
+            RestoreSsao();
             if (camData != null) camData.renderPostProcessing = camPostBefore;
         }
     }

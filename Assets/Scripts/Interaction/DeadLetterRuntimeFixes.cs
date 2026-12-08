@@ -50,6 +50,13 @@ namespace DeadLetter.Interaction
 
         // ---------------- 비밀의 방: 퓨즈박스 삭제, 흰 편지를 책상 위로 ----------------
 
+        /// <summary>비밀의 방에 있던 임시 맵 소품·조명 (실제 방 모델로 바뀌면서 필요 없어짐)</summary>
+        public static readonly string[] HiddenGrayboxProps =
+        {
+            "Interactable Fuse Box", "Hidden Engine", "Hidden Pipe Rack", "Hidden Tool Cabinet",
+            "Hidden Engine Red Glow", "Hidden Engine Red Glow (Room Fill)"
+        };
+
         private static bool FixHiddenRoom()
         {
             // 퓨즈박스(상호작용 패널 + 붙은 부품) 삭제
@@ -59,6 +66,13 @@ namespace DeadLetter.Interaction
                 Destroy(box.gameObject);
                 fuse++;
             }
+            // 임시 맵(그레이박스)으로 만든 비밀의 방 소품·빨간 조명도 끔 (실제 방 모델은 책상·편지만 있음)
+            foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (System.Array.IndexOf(HiddenGrayboxProps, t.name) >= 0 && t.gameObject.activeSelf)
+                {
+                    t.gameObject.SetActive(false);
+                    fuse++;
+                }
 
             Transform letter = null;
             Renderer desk = null, memo = null;
@@ -76,6 +90,21 @@ namespace DeadLetter.Interaction
                 if (++hiddenTries == 60)
                     Debug.Log($"[RuntimeFixes] 비밀의 방: 퓨즈박스 {fuse}개 삭제 / 흰 편지 {(letter != null ? "있음" : "없음")}, 책상 {(desk != null ? desk.name : "못 찾음")} → 편지 위치 그대로");
                 return hiddenTries > 60;   // 맵이 켜질 때까지 기다림
+            }
+
+            // 임시 흰 상자(봉투 자리표시)는 숨기고, 상호작용은 책상 위 진짜 흰 편지(히든룸-메모지)에 겹쳐 둠 (v106)
+            foreach (Renderer pr in letter.GetComponentsInChildren<Renderer>(true)) pr.enabled = false;
+            if (memo != null)
+            {
+                Bounds mb0 = memo.bounds;
+                letter.SetPositionAndRotation(mb0.center, Quaternion.identity);
+                if (letter.TryGetComponent(out BoxCollider bc))
+                {
+                    bc.center = Vector3.zero;
+                    bc.size = new Vector3(Mathf.Max(0.12f, mb0.size.x + 0.04f), Mathf.Max(0.04f, mb0.size.y + 0.04f), Mathf.Max(0.12f, mb0.size.z + 0.04f));
+                }
+                Debug.Log($"[RuntimeFixes] 비밀의 방: 퓨즈박스 {fuse}개 삭제, 임시 흰 상자 숨기고 상호작용을 흰 편지 '{memo.name}' 에 겹침 ({letter.position})");
+                return true;
             }
 
             Bounds b = desk.bounds;
