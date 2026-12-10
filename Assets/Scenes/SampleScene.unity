@@ -64971,6 +64971,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5bea6a73c673aea4cb79709a18e307d4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DeadLetter.Atmosphere.HorrorEvents
+  workAnomaliesEnabled: 1
+  endlessAnomaliesEnabled: 1
+  workGapDay1: {x: 35, y: 60}
+  workGapDay2: {x: 22, y: 40}
+  workGapDay3: {x: 12, y: 25}
   corridorSoundsEnabled: 1
   corridorFootsteps: {fileID: 8300000, guid: 3ebe866b313588e4b84b2dd9be2ad282, type: 3}
   corridorDoorKnock: {fileID: 8300000, guid: 103aa6b12adbd1e4a8cabf76cdfa6613, type: 3}

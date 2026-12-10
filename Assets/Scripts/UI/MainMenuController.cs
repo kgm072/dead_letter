@@ -11,6 +11,8 @@ namespace DeadLetter.UI
 {
     public sealed class MainMenuController : MonoBehaviour
     {
+        /// <summary>(v129) 타이틀 꼬리표 위로 커서를 옮길 때 나는 종이 소리</summary>
+        private const string HoverSfx = UiSfx.Flip;   // (v130) 종이 넘기는 소리 (PaperFlip)
         private const string GameSceneName = "SampleScene";
         private const string VideoFileName = "Dead_Letter_Title_1080p.mp4";
         private const string VolumePreference = "dead_letter.master_volume";
@@ -88,8 +90,9 @@ namespace DeadLetter.UI
 
             if (page == PaperPage.Main)
             {
-                if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame) { selectedTag = (selectedTag + 2) % 3; UiSfx.Play(UiSfx.Click, 0.6f); }
-                if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame) { selectedTag = (selectedTag + 1) % 3; UiSfx.Play(UiSfx.Click, 0.6f); }
+                // (v129) 꼬리표를 옮길 때 종이 소리 (MenuHover.wav)
+                if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame) { selectedTag = (selectedTag + 2) % 3; UiSfx.Play(HoverSfx, 0.8f); }
+                if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame) { selectedTag = (selectedTag + 1) % 3; UiSfx.Play(HoverSfx, 0.8f); }
                 if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
                 {
                     UiSfx.Play(UiSfx.Click);
@@ -159,7 +162,11 @@ namespace DeadLetter.UI
             for (int i = 0; i < 3; i++)
             {
                 Rect hit = PaperUI.R(tx[i], ty[i], 250, 372);
-                if (interactive && PaperUI.Hover(hit)) selectedTag = i;
+                if (interactive && PaperUI.Hover(hit) && selectedTag != i)
+                {
+                    selectedTag = i;
+                    UiSfx.Play(HoverSfx, 0.8f);   // (v129) 마우스를 다른 꼬리표 위로 옮길 때 종이 소리
+                }
                 tagLift[i] = Mathf.MoveTowards(tagLift[i], i == selectedTag ? 1f : 0f, Time.unscaledDeltaTime * 6f);
                 float lift = tagLift[i] * 14f;
                 Rect tag = PaperUI.R(tx[i], ty[i] - lift, 250, 372);
@@ -181,9 +188,13 @@ namespace DeadLetter.UI
             }
 
             // 키 안내
-            Color hint = new Color(0.62f, 0.6f, 0.56f, 1f);
+            // (v129) QA-01: 어두운 배경에서도 잘 보이게 — 뒤에 어두운 띠 + 밝은 글씨·굵은 테두리
+            Color hint = new Color(0.93f, 0.9f, 0.84f, 1f);
+            PaperUI.Fill(PaperUI.R(122, 980, 330, 54), new Color(0f, 0f, 0f, 0.55f));
             PaperUI.KeyHint(PaperUI.R(140, 990, 50, 34), "← →", "선택", hint);
             PaperUI.KeyHint(PaperUI.R(264, 990, 68, 34), "ENTER", "결정", hint);
+            PaperUI.Frame(PaperUI.R(140, 990, 50, 34), hint, 2.2f);
+            PaperUI.Frame(PaperUI.R(264, 990, 68, 34), hint, 2.2f);
 
             if (page == PaperPage.Options && settingsForm != null)
             {
@@ -921,6 +932,11 @@ namespace DeadLetter.UI
                 curtain.alpha = Mathf.Clamp01(elapsed / duration);
                 yield return null;
             }
+
+            // (v133) 오프닝 컷신 (StreamingAssets/Cutscenes/DeadLetter_Opening.mp4). ESC 길게 눌러 건너뛰기
+            if (videoPlayer != null) videoPlayer.Pause();
+            if (videoAudio != null) videoAudio.Stop();
+            yield return CutscenePlayer.Play(CutscenePlayer.Opening, () => true, CutscenePlayer.OpeningSubtitles, CutscenePlayer.OpeningSubtitleStart);   // (v145) 녹음기 자막
 
             SceneManager.LoadScene(GameSceneName);
         }

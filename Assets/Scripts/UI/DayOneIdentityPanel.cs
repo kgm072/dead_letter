@@ -43,6 +43,7 @@ namespace DeadLetter.UI
             openedFrame = Time.frameCount;
             closeAt = -1f;
             Refresh();
+            if (dayCycle != null) IdentityPortrait.Request(this, dayCycle.CurrentCustomerId);   // (v132) 증명사진
         }
 
         private void HideLegacyVisuals()
@@ -136,7 +137,7 @@ namespace DeadLetter.UI
                 statusText.text = verified ? "신원 확인 완료" :
                     !string.IsNullOrEmpty(lookupError) ? $"조회 오류: {lookupError}" :
                     lookupInProgress ? "정보 조회 중" :
-                    matched ? "정보 일치 — 접수 승인을 누르세요." : "확인 대기 — 정보를 조회하세요.";
+                    matched ? "정보 일치. 접수 승인을 누르세요." : "확인 대기. 정보를 조회하세요.";
                 statusText.color = verified || matched
                     ? new Color(0.34f, 0.66f, 0.43f, 1f)
                     : new Color(0.95f, 0.91f, 0.82f, 1f);
@@ -202,26 +203,28 @@ namespace DeadLetter.UI
             PaperUI.Text(T(380, 166, 708, 56), "DEAD LETTER 신원 확인", PaperUI.Serif, 34f, Phosphor, TextAnchor.MiddleCenter);
             PaperUI.Text(T(380, 218, 708, 28), PaperUI.Spaced($"- DAY {termDay:00} -"), PaperUI.MonoFont, 17f, Amber, TextAnchor.MiddleCenter);
 
-            Rect box = T(458, 266, 550, 154);
+            // (v135) 증명사진을 모니터 화면 안 왼쪽에, 민원인 정보는 그 오른쪽에
+            Rect photoRect = T(420, 262, 128, 162);
+            Rect box = T(566, 266, 486, 154);
             PaperUI.Frame(box, new Color(Phosphor.r, Phosphor.g, Phosphor.b, 0.6f), 1.5f);
             string[] keys = { "현재 민원인", "업무 유형", "접수 물품" };
             string[] vals = { termName, termWork, termItem };
             for (int i = 0; i < 3; i++)
             {
-                PaperUI.Text(T(482, 286 + i * 40, 150, 34), keys[i], PaperUI.SerifR, 19f, PhosphorDim);
-                PaperUI.Text(T(634, 286 + i * 40, 360, 34), ": " + vals[i], PaperUI.SerifR, 19f, Phosphor);
+                PaperUI.Text(T(584, 286 + i * 40, 130, 34), keys[i], PaperUI.SerifR, 19f, PhosphorDim);
+                PaperUI.Text(T(714, 286 + i * 40, 330, 34), ": " + vals[i], PaperUI.SerifR, 19f, Phosphor);
             }
 
             // 상태 (대기 = 주황 / 완료·일치 = 초록 / 불일치 = 빨강) + 깜빡이는 커서
             bool verified = dayCycle != null && dayCycle.CurrentIdentityVerified;
             bool matched = dayCycle != null && dayCycle.CurrentIdentityMatches;
             string status; Color sc;
-            if (verified) { status = "신원 확인 완료 — 접수 승인되었습니다."; sc = Phosphor; }
-            else if (!string.IsNullOrEmpty(lookupError)) { status = "불일치 — " + lookupError; sc = AlertRed; }
+            if (verified) { status = "신원 확인 완료. 접수 승인되었습니다."; sc = Phosphor; }
+            else if (!string.IsNullOrEmpty(lookupError)) { status = "불일치. " + lookupError; sc = AlertRed; }
             else if (lookupInProgress) { status = "정보 조회 중…"; sc = Amber; }
-            else if (matched) { status = "정보 일치 — [F2] 접수 승인을 누르세요."; sc = Phosphor; }
-            else { status = "확인 대기 — 정보를 조회하세요."; sc = Amber; }
-            Rect st = T(458, 438, 560, 34);
+            else if (matched) { status = "정보 일치. [F2] 접수 승인을 누르세요."; sc = Phosphor; }
+            else { status = "확인 대기. 정보를 조회하세요."; sc = Amber; }
+            Rect st = T(420, 440, 640, 34);
             PaperUI.Text(st, "▶ " + status, PaperUI.SerifR, 18f, sc, TextAnchor.MiddleLeft, 0f, true);
             float sw = Mathf.Min(PaperUI.Measure("▶ " + status, PaperUI.SerifR, 18f).x, st.width);
             if (Time.unscaledTime % 1f < 0.55f)
@@ -237,16 +240,29 @@ namespace DeadLetter.UI
             // 화면 줄무늬 (CRT)
             for (float y = scr.y; y < scr.yMax; y += 3f * S)
                 PaperUI.Fill(new Rect(scr.x, y, scr.width, 1f * S), new Color(0f, 0f, 0f, 0.18f));
+            // (v143) 증명사진은 줄무늬 위에 그려서 얼굴(눈코입)이 줄무늬에 묻히지 않게
+            DrawIdPhoto(photoRect, S);
 
-            // 옆에 붙은 메모 (일차별 힌트)
-            Rect memo = PaperUI.R(92, 486, 250, 106);
-            PaperUI.Sheet(memo, "paper", -8f, 8f);
-            Matrix4x4 m = GUI.matrix;
-            GUIUtility.RotateAroundPivot(-8f, memo.center);
-            PaperUI.Text(new Rect(memo.x + 18f * S, memo.y + 12f * S, 200f * S, 18f * S), PaperUI.Spaced("MEMO"), PaperUI.MonoFont, 11f, PaperUI.InkSoft);
-            PaperUI.Text(new Rect(memo.x + 18f * S, memo.y + 32f * S, memo.width - 30f * S, 66f * S), MemoText(termDay), PaperUI.SerifR, 16f, PaperUI.Ink, TextAnchor.UpperLeft, 0f, true);
-            GUI.matrix = m;
             PaperScreens.Corner("08 - IDENTITY CHECK");
+        }
+
+        /// <summary>(v135) 모니터 화면 안의 증명사진 (1·2·3일차 모두 1일차 모습). 화면 색에 맞춰 살짝 초록빛</summary>
+        private void DrawIdPhoto(Rect pic, float S)
+        {
+            string id = dayCycle != null ? dayCycle.CurrentCustomerId : null;
+            Texture photo = IdentityPortrait.Get(id);
+            if (photo == null && !string.IsNullOrEmpty(id)) IdentityPortrait.Request(this, id);
+            PaperUI.Fill(pic, new Color(0.02f, 0.06f, 0.04f, 1f));
+            if (photo != null)
+            {
+                Color old = GUI.color;
+                GUI.color = new Color(0.9f, 1f, 0.92f, 1f);   // (v143) 초록빛 약하게 (눈코입이 묻히지 않게)
+                GUI.DrawTexture(pic, photo, ScaleMode.ScaleAndCrop, true);
+                GUI.color = old;
+            }
+            else
+                PaperUI.Text(pic, "사진 불러오는 중", PaperUI.SerifR, 14f, PhosphorDim, TextAnchor.MiddleCenter);
+            PaperUI.Frame(pic, new Color(Phosphor.r, Phosphor.g, Phosphor.b, 0.6f), 1.5f);
         }
 
         private static string MemoText(int day) => day switch

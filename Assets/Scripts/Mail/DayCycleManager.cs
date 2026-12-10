@@ -527,8 +527,8 @@ namespace DeadLetter.Mail
 
             NotifyPackageStateChanged();
             return Succeed(currentPackageRequest.Definition.RequestType == MailRequestType.Dispatch
-                ? "포장 완료 — [발송 박스] 도장·편지 처리 후 컨베이어 벨트로 보내세요."
-                : "포장 완료 — [수령 박스] 컨베이어 X. 도장·편지 처리 후 창구 민원인에게 직접 전달하세요.");
+                ? "포장 완료. [발송 박스] 도장·편지 처리 후 컨베이어 벨트로 보내세요."
+                : "포장 완료. [수령 박스] 컨베이어 X. 도장·편지 처리 후 창구 민원인에게 직접 전달하세요.");
         }
 
         public bool CanApplyBoxPictogram(LetterStamp pictogram, out string reason)
@@ -656,7 +656,7 @@ namespace DeadLetter.Mail
                 return Fail("컨베이어 발송 상태를 기록하지 못했습니다.");
 
             NotifyPackageStateChanged();
-            return Succeed("컨베이어 발송 완료 — 창구에서 민원인에게 알려 주세요.");
+            return Succeed("컨베이어 발송 완료. 창구에서 민원인에게 알려 주세요.");
         }
 
         public bool CanFinishCurrentCustomer(string customerId, string letterId)

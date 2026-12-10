@@ -56,6 +56,8 @@ namespace DeadLetter.Mail
         private CustomerDialogueScenario dialogueScenario;
         private readonly Queue<string> pendingDialogueLines = new();
         private CustomerDialogueChoice pendingChoice;
+        private int choiceCursor;           // (v113) W/S 로 고르는 선택지
+        private int choiceOpenedFrame = -10;
         private IReadOnlyList<string> pendingCommonLines;
         private DialoguePhase dialoguePhase;
         private bool waitingForChoice;
@@ -171,6 +173,8 @@ namespace DeadLetter.Mail
                 visualSet.SetHoldingQuery(() =>
                 {
                     CarriedItems(out bool small, out bool big);
+                    // (v144) 3일차 인형탈: 상자를 든 뒤부터 돌아갈 때까지 큰 물품처럼 두 손으로 듦
+                    if (TryGetComponent(out Day3MascotBalloonSequence mascotBox) && mascotBox.HoldingBox) big = true;
                     bool letter = letterProp != null && letterProp.activeInHierarchy;
                     return (letter, small, big);
                 });
@@ -407,40 +411,45 @@ namespace DeadLetter.Mail
             DeadLetter.UI.PaperUI.Begin();
             float S = DeadLetter.UI.PaperUI.S;
             bool choice = waitingForChoice && pendingChoice != null;
-            float h = choice ? 270f : 210f;
-            Rect panel = DeadLetter.UI.PaperUI.BC(60f, 1260f, h);
+            // (v128) 대화창 크기 줄임: 폭 1260→1040, 높이 210→160 (선택지 270→226)
+            float h = choice ? 226f : 160f;
+            Rect panel = DeadLetter.UI.PaperUI.BC(48f, 1040f, h);
             Color ink = DeadLetter.UI.PaperUI.Ink;
             Color red = DeadLetter.UI.PaperUI.StampRed;
             DeadLetter.UI.PaperUI.Sheet(panel, "paper", 0f, 10f);
             string speakerName = dialogueScenario?.SpeakerName ?? customerDisplayName;
-            Vector2 nameSize = DeadLetter.UI.PaperUI.Measure(speakerName, DeadLetter.UI.PaperUI.Serif, 26f);
-            Rect nameTag = new(panel.x + 36f * S, panel.y - 30f * S, nameSize.x + 40f * S, 48f * S);
+            Vector2 nameSize = DeadLetter.UI.PaperUI.Measure(speakerName, DeadLetter.UI.PaperUI.Serif, 23f);
+            Rect nameTag = new(panel.x + 30f * S, panel.y - 26f * S, nameSize.x + 34f * S, 42f * S);
             DeadLetter.UI.PaperUI.Fill(nameTag, new Color(0.9f, 0.85f, 0.75f, 1f));
             DeadLetter.UI.PaperUI.Frame(nameTag, red, 3.5f);
-            DeadLetter.UI.PaperUI.Text(nameTag, speakerName, DeadLetter.UI.PaperUI.Serif, 26f, red, TextAnchor.MiddleCenter);
-            float x = panel.x + 46f * S, w = panel.width - 92f * S;
+            DeadLetter.UI.PaperUI.Text(nameTag, speakerName, DeadLetter.UI.PaperUI.Serif, 23f, red, TextAnchor.MiddleCenter);
+            float x = panel.x + 38f * S, w = panel.width - 76f * S;
             if (choice)
             {
                 CustomerDialogueChoice visibleChoice = pendingChoice;
-                DeadLetter.UI.PaperUI.Text(new Rect(x, panel.y + 34f * S, w, 40f * S), "어떻게 대답할까?", DeadLetter.UI.PaperUI.SerifR, 24f, DeadLetter.UI.PaperUI.InkSoft);
-                for (int k = 0; k < 2; k++)
+                DeadLetter.UI.PaperUI.Text(new Rect(x, panel.y + 26f * S, w, 34f * S), "어떻게 대답할까?", DeadLetter.UI.PaperUI.SerifR, 21f, DeadLetter.UI.PaperUI.InkSoft);
+                int optionCount = visibleChoice.Options.Count;
+                for (int k = 0; k < optionCount; k++)
                 {
-                    Rect row = new(x, panel.y + (88f + k * 76f) * S, w, 64f * S);
-                    DeadLetter.UI.PaperUI.Frame(row, new Color(ink.r, ink.g, ink.b, 0.55f), 1.5f);
-                    DeadLetter.UI.PaperUI.Text(new Rect(row.x + 18f * S, row.y, 50f * S, row.height), $"{k + 1}", DeadLetter.UI.PaperUI.MonoBold, 26f, red);
-                    DeadLetter.UI.PaperUI.Text(new Rect(row.x + 64f * S, row.y, row.width - 80f * S, row.height), visibleChoice.Options[k], DeadLetter.UI.PaperUI.Serif, 25f, ink, TextAnchor.MiddleLeft, 0f, true);
+                    Rect row = new(x, panel.y + (70f + k * 64f) * S, w, 54f * S);
+                    bool focused = k == choiceCursor;
+                    if (focused) DeadLetter.UI.PaperUI.Fill(row, new Color(red.r, red.g, red.b, 0.12f));
+                    DeadLetter.UI.PaperUI.Frame(row, focused ? red : new Color(ink.r, ink.g, ink.b, 0.55f), focused ? 2.5f : 1.5f);
+                    DeadLetter.UI.PaperUI.Text(new Rect(row.x + 12f * S, row.y, 48f * S, row.height), focused ? ">" : $"{k + 1}", DeadLetter.UI.PaperUI.MonoBold, 23f, red);
+                    DeadLetter.UI.PaperUI.Text(new Rect(row.x + 56f * S, row.y, row.width - 70f * S, row.height), visibleChoice.Options[k], DeadLetter.UI.PaperUI.Serif, 22f, ink, TextAnchor.MiddleLeft, 0f, true);
                 }
-                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 340f * S, panel.yMax - 38f * S, 300f * S, 26f * S), DeadLetter.UI.PaperUI.Spaced("PRESS 1 / 2"), DeadLetter.UI.PaperUI.MonoFont, 16f, DeadLetter.UI.PaperUI.InkSoft, TextAnchor.MiddleRight);
+                string hintText = DeadLetter.UI.PaperUI.Spaced(optionCount > 1 ? "W / S  ·  SPACE" : "SPACE");
+                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 400f * S, panel.yMax - 30f * S, 370f * S, 22f * S), hintText, DeadLetter.UI.PaperUI.MonoFont, 14f, DeadLetter.UI.PaperUI.InkSoft, TextAnchor.MiddleRight);
             }
             else
             {
-                DeadLetter.UI.PaperUI.Text(new Rect(x, panel.y + 40f * S, w, h * S - 90f * S), dialogue, DeadLetter.UI.PaperUI.Serif, 30f, ink, TextAnchor.UpperLeft, 0f, true);
+                DeadLetter.UI.PaperUI.Text(new Rect(x, panel.y + 30f * S, w, h * S - 66f * S), dialogue, DeadLetter.UI.PaperUI.Serif, 26f, ink, TextAnchor.UpperLeft, 0f, true);
                 float blink = Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f ? 1f : 0.35f;
                 string more = DeadLetter.UI.PaperUI.Spaced("CLICK / SPACE");
                 Color moreColor = new(0.28f, 0.25f, 0.21f, blink);
-                float mw = DeadLetter.UI.PaperUI.Measure(more, DeadLetter.UI.PaperUI.MonoFont, 16f).x;
-                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 340f * S, panel.yMax - 44f * S, 300f * S, 26f * S), more, DeadLetter.UI.PaperUI.MonoFont, 16f, moreColor, TextAnchor.MiddleRight);
-                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 40f * S - mw - 30f * S, panel.yMax - 44f * S, 24f * S, 26f * S), "▼", DeadLetter.UI.PaperUI.Serif, 16f, moreColor, TextAnchor.MiddleCenter);
+                float mw = DeadLetter.UI.PaperUI.Measure(more, DeadLetter.UI.PaperUI.MonoFont, 14f).x;
+                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 330f * S, panel.yMax - 34f * S, 300f * S, 22f * S), more, DeadLetter.UI.PaperUI.MonoFont, 14f, moreColor, TextAnchor.MiddleRight);
+                DeadLetter.UI.PaperUI.Text(new Rect(panel.xMax - 30f * S - mw - 26f * S, panel.yMax - 34f * S, 22f * S, 22f * S), "▼", DeadLetter.UI.PaperUI.Serif, 14f, moreColor, TextAnchor.MiddleCenter);
             }
         }
 
@@ -534,9 +543,22 @@ namespace DeadLetter.Mail
 
             if (waitingForChoice)
             {
-                if (keyboard.digit1Key.wasPressedThisFrame || keyboard.numpad1Key.wasPressedThisFrame)
+                // (v113) QA: W/S(또는 ↑/↓)로 고르고 스페이스(엔터)로 결정. 숫자 1/2 도 그대로 됨
+                int count = pendingChoice != null ? pendingChoice.Options.Count : 0;
+                if (keyboard.wKey.wasPressedThisFrame || keyboard.upArrowKey.wasPressedThisFrame)
+                {
+                    if (choiceCursor > 0) { choiceCursor--; DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Click, 0.4f); }
+                }
+                else if (keyboard.sKey.wasPressedThisFrame || keyboard.downArrowKey.wasPressedThisFrame)
+                {
+                    if (choiceCursor < count - 1) { choiceCursor++; DeadLetter.UI.UiSfx.Play(DeadLetter.UI.UiSfx.Click, 0.4f); }
+                }
+                else if ((keyboard.spaceKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame) &&
+                         Time.frameCount > choiceOpenedFrame)
+                    SelectChoice(Mathf.Clamp(choiceCursor, 0, Mathf.Max(0, count - 1)));
+                else if (keyboard.digit1Key.wasPressedThisFrame || keyboard.numpad1Key.wasPressedThisFrame)
                     SelectChoice(0);
-                else if (keyboard.digit2Key.wasPressedThisFrame || keyboard.numpad2Key.wasPressedThisFrame)
+                else if (count > 1 && (keyboard.digit2Key.wasPressedThisFrame || keyboard.numpad2Key.wasPressedThisFrame))
                     SelectChoice(1);
                 return;
             }
@@ -551,7 +573,21 @@ namespace DeadLetter.Mail
         {
             if (pendingDialogueLines.Count > 0)
             {
-                dialogue = pendingDialogueLines.Dequeue();
+                string next = pendingDialogueLines.Dequeue();
+                // (v113) 대사 사이 연출 표시 (예: 이 대사 다음에 풍선이 올라감) — 화면에는 안 나옴
+                if (next.StartsWith(CustomerDialogueCatalog.EventLinePrefix, System.StringComparison.Ordinal))
+                {
+                    RaiseDialogueEvent(next.Substring(CustomerDialogueCatalog.EventLinePrefix.Length));
+                    if (dialogueEventGateActive)
+                    {
+                        dialogue = string.Empty;
+                        dialogueEntryPendingAfterGate = true;
+                        return;
+                    }
+                    ShowNextDialogueEntry();
+                    return;
+                }
+                dialogue = next;
                 return;
             }
 
@@ -559,6 +595,8 @@ namespace DeadLetter.Mail
             {
                 dialogue = string.Empty;
                 waitingForChoice = true;
+                choiceCursor = 0;
+                choiceOpenedFrame = Time.frameCount;
                 return;
             }
 

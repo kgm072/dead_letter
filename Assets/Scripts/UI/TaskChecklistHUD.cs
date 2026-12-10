@@ -19,7 +19,7 @@ namespace DeadLetter.UI
         private LetterTaskState taskState;
         private DayCycleManager dayCycle;
         private LetterTutorialHUD tutorial;
-        private bool noteExpanded;   // 메모지 아랫부분(지금 할 일·단계) 펼침 — TAB
+        private bool noteExpanded = true;   // 메모지 아랫부분(지금 할 일·단계) 펼침 — TAB (v113: QA 처음부터 펼쳐진 상태)
         private readonly List<(string text, bool done, bool next)> lines = new();
 
         public void Init(GameObject taskPanel, LetterTaskState state, DayCycleManager manager)
@@ -67,6 +67,10 @@ namespace DeadLetter.UI
 
             float g = Glitch;
             float b = Brightness;
+            // (v113) QA: 무한 복도 안에서는 업무 창을 아예 안 보이게 (공간·분위기에 집중)
+            //        들어갈 때·나올 때 잠깐 깨지는 연출만 보이고, 완전히 들어가 있는 동안은 그리지 않음
+            if (g >= 0.97f)
+                return;
             if (g <= 0.01f)
             {
                 PaperUI.Tint = new Color(b, b, b, 1f);
@@ -287,7 +291,7 @@ namespace DeadLetter.UI
             if (string.IsNullOrEmpty(nextAction))
             {
                 if (taskState.RequiredDayComplete)
-                    nextAction = taskState.CurrentDay >= 3 ? "마지막 민원인 배웅 후 소파에서 잠자기" : "오늘 업무 끝 — 소파에서 잠자기";
+                    nextAction = taskState.CurrentDay >= 3 ? "마지막 민원인 배웅 후 소파에서 잠자기" : "오늘 업무 끝. 소파에서 잠자기";
                 else if (tutorial != null)
                     nextAction = tutorial.GetNextActionLabel();
                 else

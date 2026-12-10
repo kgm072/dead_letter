@@ -145,6 +145,16 @@ namespace DeadLetter.Mail
             Color ink = DeadLetter.UI.PaperUI.Ink, soft = DeadLetter.UI.PaperUI.InkSoft, pen = DeadLetter.UI.PaperUI.PenBlue, red = DeadLetter.UI.PaperUI.StampRed;
             Font serif = DeadLetter.UI.PaperUI.Serif, serifR = DeadLetter.UI.PaperUI.SerifR, mono = DeadLetter.UI.PaperUI.MonoFont;
 
+            // (v129) 분류 전표 창 ↔ 박스 도장 창 위치·크기 바꿈: 전표가 왼쪽 위에 작게 (도장 창이 있던 자리)
+            Matrix4x4 slipBase = GUI.matrix, slipSwap;
+            {
+                Rect from = DeadLetter.UI.PaperUI.R(536, 116, 846, 888);
+                Rect to = DeadLetter.UI.PaperUI.TL(116, 150, 548, 688);
+                float k = Mathf.Min(to.width / from.width, to.height / from.height);
+                Vector2 off = new(to.x - from.x * k, to.y - from.y * k);
+                slipSwap = Matrix4x4.TRS(new Vector3(off.x, off.y, 0f), Quaternion.identity, new Vector3(k, k, 1f)) * slipBase;
+                GUI.matrix = slipSwap;
+            }
             Rect sheet = DeadLetter.UI.PaperUI.R(536, 116, 846, 888);
             DeadLetter.UI.PaperUI.Sheet(sheet, "paper_gray", -0.6f, 18f);
             Matrix4x4 m = GUI.matrix;
@@ -157,7 +167,7 @@ namespace DeadLetter.Mail
                 DeadLetter.UI.PaperUI.Fill(L(dx, 66, 4, 2), new Color(0.3f, 0.27f, 0.2f, 0.6f));
             DeadLetter.UI.PaperUI.Text(L(36, 22, 400, 30), DeadLetter.UI.PaperUI.Spaced("SORTING SLIP · COPY 2 /") + " 보관용", mono, 15f, soft);
             int day = def.Day;
-            DeadLetter.UI.PaperUI.Text(L(470, 18, 270, 30), DeadLetter.UI.PaperUI.Spaced($"No. D{day}-{SlipNumber():0000}"), mono, 15f, soft, TextAnchor.MiddleRight);
+            // (v117) QA: 접수 번호(No.)는 뺌
             Rect close = L(758, 8, 46, 46);
             DeadLetter.UI.PaperUI.Frame(close, ink, 3f);
             DeadLetter.UI.PaperUI.Text(close, "×", serif, 34f, ink, TextAnchor.MiddleCenter);
@@ -237,13 +247,15 @@ namespace DeadLetter.Mail
                 dispatch ? "처리 방법 → 발송 박스는 작업실 컨베이어 벨트로 발송" : "처리 방법 → 수령 박스는 컨베이어 X, 창구 민원인에게 직접 전달",
                 serif, 19f, dispatch ? new Color(0.18f, 0.42f, 0.22f) : red);
             DeadLetter.UI.PaperUI.Text(L(60, fy + 50, 740, 70), "※ 박스 도장은 우편물 분류·인계 확인용입니다.\n    편지 우표와는 별도로 기록됩니다.", serifR, 18f, soft, TextAnchor.UpperLeft);
-            GUI.matrix = m;
+            GUI.matrix = slipBase;   // 아래 안내 글씨는 원래 자리(왼쪽 아래)
 
             Color hint = new(0.85f, 0.82f, 0.76f, 0.9f);
             DeadLetter.UI.PaperUI.KeyHint(DeadLetter.UI.PaperUI.BL(48, 44, 40, 36), "E", "전표 내려놓기", hint);
             DeadLetter.UI.PaperUI.KeyHint(DeadLetter.UI.PaperUI.BL(260, 44, 40, 36), "X", "닫기", hint);
             DeadLetter.UI.PaperScreens.Corner("07 - SORTING SLIP");
+            GUI.matrix = slipSwap;   // 닫기 버튼은 작아진 전표 위 자리
             if (DeadLetter.UI.PaperUI.Click(close)) SetOpen(false);
+            GUI.matrix = slipBase;
         }
 
         private int SlipNumber()

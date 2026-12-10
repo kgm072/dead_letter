@@ -336,7 +336,7 @@ namespace DeadLetter.Endings
 
         private void Update()
         {
-            if (state == null || !state.Playing || returning || !state.CanSkip) return;
+            if (state == null || !state.Playing || returning || !state.CanSkip || videoPlaying) return;
             held = Keyboard.current != null && Keyboard.current.escapeKey.isPressed ? held + Time.unscaledDeltaTime : 0;
             skip.text = $"ESC 길게 눌러 건너뛰기  {Mathf.Clamp01(held / skipHoldSeconds):P0}";
             if (held >= skipHoldSeconds) ReturnToMenu(false);
@@ -352,7 +352,37 @@ namespace DeadLetter.Endings
             }
             RestoreControls(); lowering = false; SequenceStage = "Marks discovered";
         }
+        // (v133) 노말 엔딩: 게임 안 연출 대신 컷신 영상(StreamingAssets/Cutscenes/DeadLetter_NormalEnding.mp4)
+        //        → 끝나면 원래대로 'NORMAL ENDING' 카드
         private IEnumerator NormalSequence()
+        {
+            SequenceStage = "Sleep";
+            yield return Fade(Color.black, 0, 1);
+            SequenceStage = "Normal ending video";
+            videoPlaying = true;
+            yield return DeadLetter.UI.CutscenePlayer.Play(DeadLetter.UI.CutscenePlayer.NormalEnding, () => state != null && state.CanSkip);
+            videoPlaying = false;
+            yield return EndCard(EndingKind.Normal);
+        }
+        // (v133) 히든(트루) 엔딩: 흰 편지를 열고 하얗게 → 컷신 영상(DeadLetter_HiddenEnding.mp4) → 'TRUE ENDING' 카드
+        private IEnumerator TrueSequence()
+        {
+            SequenceStage = "White letter opening";
+            Transform flap = whiteLetter.Find("Flap");
+            if (flap != null)
+                yield return Animate(letterOpenSeconds, t => flap.localRotation = Quaternion.Euler(-150f*t,0,0));
+            yield return Fade(Color.white,0,1);
+            SequenceStage = "True ending video";
+            videoPlaying = true;
+            yield return DeadLetter.UI.CutscenePlayer.Play(DeadLetter.UI.CutscenePlayer.HiddenEnding, () => state != null && state.CanSkip);
+            videoPlaying = false;
+            yield return EndCard(EndingKind.True);
+        }
+        /// <summary>(v133) 컷신 영상 재생 중 — 영상이 자기 건너뛰기(ESC 길게)를 처리하므로 원래 건너뛰기는 쉼</summary>
+        private bool videoPlaying;
+
+        /// <summary>(v133 이후 노말 엔딩에서 안 씀 — 예전 게임 안 연출, 남겨 둠)</summary>
+        private IEnumerator NormalSequenceInGame()
         {
             SequenceStage = "Sleep";
             yield return Fade(Color.black, 0, 1);
@@ -393,17 +423,6 @@ namespace DeadLetter.Endings
             yield return Wait(completedMarkPauseSeconds);
             yield return Fade(Color.black,0,1);
             yield return EndCard(EndingKind.Normal);
-        }
-        private IEnumerator TrueSequence()
-        {
-            SequenceStage = "White letter opening";
-            // Temporary envelope opening: unfold its own lid, never touch a gameplay letter.
-            Transform flap = whiteLetter.Find("Flap");
-            if (flap != null)
-                yield return Animate(letterOpenSeconds, t => flap.localRotation = Quaternion.Euler(-150f*t,0,0));
-            yield return Fade(Color.white,0,1);
-            yield return Wait(whiteHoldSeconds);
-            yield return EndCard(EndingKind.True);
         }
         /// <summary>
         /// 액자 옆 벽을 '쾅' 치는 연출: 살짝 물러났다가 → 벽 쪽으로 확 달려듦 → 충격 소리·화면 흔들림·어두운 번쩍임
@@ -483,9 +502,30 @@ namespace DeadLetter.Endings
             // The installer supplies a bottom landing marker based on this room's actual floor.
             Transform landing = transform.Find("Frame Landing");
             Vector3 to = landing != null ? landing.position : from - Vector3.up * .8f;
+            // (v113) 액자가 바닥에 반쯤 박히던 것: 눕힌 액자의 '가운데'를 바닥 높이에 두고 있었음
+            //        → 끝 자세를 미리 맞춰 보고, 액자 밑면이 실제 바닥 바로 위에 오도록 올림
+            Quaternion endRot = Quaternion.AngleAxis(90, marks.transform.right) * rotation;
+            Vector3 savedPos = frame.position; Quaternion savedRot = frame.rotation;
+            frame.rotation = endRot;
+            frame.position += to - frame.TransformPoint(localCenter);
+            Bounds eb = frame.GetComponent<Renderer>().bounds;
+            float floorY = landing != null ? landing.position.y : eb.min.y;
+            float bestHit = float.NegativeInfinity;
+            foreach (RaycastHit h in Physics.RaycastAll(new Vector3(eb.center.x, eb.center.y + 1.5f, eb.center.z), Vector3.down, 4f,
+                         Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (h.collider is CharacterController || h.normal.y < 0.7f) continue;
+                if (h.collider.transform.IsChildOf(frame) || h.collider.transform.IsChildOf(marks.transform)) continue;
+                if (h.point.y > eb.center.y + 0.3f) continue;          // 책상 위 선반 등 위쪽 물체 무시
+                bestHit = Mathf.Max(bestHit, h.point.y);   // RaycastAll 은 순서가 없음 → 가장 높은 바닥
+            }
+            if (!float.IsNegativeInfinity(bestHit)) floorY = bestHit;
+            float lift = floorY + 0.006f - eb.min.y;
+            frame.SetPositionAndRotation(savedPos, savedRot);
+            to += Vector3.up * lift;
             yield return Animate(frameFallSeconds, t =>
             {
-                frame.rotation = Quaternion.Slerp(rotation,Quaternion.AngleAxis(90,marks.transform.right) * rotation,t);
+                frame.rotation = Quaternion.Slerp(rotation,endRot,t);
                 frame.position += Vector3.Lerp(from,to,t*t) - frame.TransformPoint(localCenter);
             });
         }

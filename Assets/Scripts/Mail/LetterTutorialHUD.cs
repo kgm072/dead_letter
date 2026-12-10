@@ -32,7 +32,7 @@ namespace DeadLetter.Mail
                 return "업무 상태를 확인할 수 없음";
             if (taskState.RequiredDayComplete)
                 return taskState.CurrentDay >= 3
-                    ? "DAY 3 업무 완료 — 엔딩 연결 대기"
+                    ? "DAY 3 업무 완료. 엔딩 연결 대기"
                     : "탕비실 소파에서 다음 DAY 시작";
             ResolveDayCycle();
             if ((taskState.CurrentDay == 2 || taskState.CurrentDay == 3) && dayCycle != null && dayCycle.CurrentIdentityRequired)
@@ -40,13 +40,13 @@ namespace DeadLetter.Mail
             if ((taskState.CurrentDay == 2 || taskState.CurrentDay == 3) && dayCycle != null &&
                 (dayCycle.CurrentDayTwoIdentityVerified || dayCycle.CurrentDayThreeIdentityVerified) &&
                 dayCycle.CurrentPackageRequest != null && !dayCycle.CurrentPackageRequest.RequestAccepted)
-                return "접수 승인 완료 — 창구 민원인에게 편지와 민원 받기";
+                return "접수 승인 완료. 창구 민원인에게 편지와 민원 받기";
             if ((taskState.CurrentDay == 2 || taskState.CurrentDay == 3) && dayCycle?.CurrentPackageRequest != null)
                 return GetPackageNextAction(dayCycle.CurrentPackageRequest);
             if (taskState.CurrentDay == 1 && dayCycle != null && dayCycle.CurrentDayOneIdentityRequired)
                 return "창구 모니터에서 신원을 확인하세요.";
             if (taskState.CurrentDay == 1 && dayCycle != null && dayCycle.CurrentDayOneIdentityVerified && !taskState.HasLetter)
-                return "신원 확인 완료 — 편지 발송 업무를 진행하세요.";
+                return "신원 확인 완료. 편지 발송 업무를 진행하세요.";
             if (!taskState.HasLetter)
                 return "창구 민원인에게 편지 받기";
             if (!taskState.WorkstationOpened)

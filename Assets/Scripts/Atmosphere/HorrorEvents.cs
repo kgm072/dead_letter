@@ -100,6 +100,10 @@ namespace DeadLetter.Atmosphere
             return !Physics.Raycast(from, dir.normalized, dir.magnitude - 0.3f, ~0, QueryTriggerInteraction.Ignore);
         }
         private int faceFromRoom = -1;
+        private float lastFaceShownAt = -1000f;
+        /// <summary>(v113) 얼굴 확률: 설정값의 1일차 50%, 2일차 70%, 3일차 100% (QA: 너무 많이 나옴)</summary>
+        private float FaceChanceToday => faceChance * (Day <= 1 ? 0.5f : Day == 2 ? 0.7f : 1f);
+        private float FaceCooldownToday => Day <= 1 ? 150f : Day == 2 ? 110f : 75f;
         // 방에서 나온 뒤 바로가 아니라, 복도 절반쯤 걸어갔을 때 나타남
         private int pendingFaceRoom = -1;
         private float pendingFaceSince;
@@ -313,6 +317,7 @@ namespace DeadLetter.Atmosphere
             UpdateEndless(now, p);
             UpdateSafety();
             UpdateCorridorSound();
+            UpdateAnomalies(now, room, p);   // 05 작업 중 / 끝없는 복도 안 이상현상 (v112)
 
             // 지도 방해: 방 바뀔 때 지지직(이동이 끝나면 바로 풀림) / 끝없는 복도
             MapInterference = Mathf.Max(EndlessHorrorActive ? 1f : 0f, Mathf.Clamp01(SwapGlitchStrength() * 1.5f));
@@ -425,7 +430,9 @@ namespace DeadLetter.Atmosphere
         private void TryShowFace(int exitRoom, bool force = false)
         {
             if (faceMaterials == null || faceMaterials.Length == 0) return;
-            if (!force && !DebugAlwaysFace && (!faceEnabled || Day < faceFromDay || Random.value > faceChance)) return;
+            if (!force && !DebugAlwaysFace && (!faceEnabled || Day < faceFromDay || Random.value > FaceChanceToday)) return;
+            // (v113) QA: 너무 자주 나옴 → 한 번 나오면 한동안(1일차 150초, 2일차 110초, 3일차 75초) 안 나옴
+            if (!force && !DebugAlwaysFace && Time.time - lastFaceShownAt < FaceCooldownToday) return;
             if (faceShowing) return;
             // 바로 띄우지 않고 '예약' → 복도 절반쯤에서 등장 (UpdateFace)
             pendingFaceRoom = exitRoom;
@@ -467,6 +474,7 @@ namespace DeadLetter.Atmosphere
             faceShowing = true;
             faceHiding = false;
             faceStingPlayed = false;
+            lastFaceShownAt = Time.time;
             faceFromRoom = exitRoom;
             Debug.Log($"[HorrorEvents] 복도 너머 얼굴: {mat.name} ({r.name} 문에서 나옴, {(faceLeft ? "왼쪽" : "오른쪽")} 모퉁이, 위치 {faceBasePos})");
         }
@@ -545,7 +553,10 @@ namespace DeadLetter.Atmosphere
                 float hideAt = Mathf.Min(Mathf.Max(faceShowProgress + 2f, total - 2.5f), total - 0.5f);
                 // 진짜 잠깐만: 내민 뒤 0.5초 머물다 바로 숨음 (가까이 가면 그 전에라도)
                 bool shortStayOver = Time.time - faceAppearStart > 0.3f + 0.25f;   // 0.3초 내밀고 0.25초 머묾
-                if (shortStayOver || (total > 0.1f && progress >= hideAt))
+                // (v113) QA: 옆으로 붙어 나란히 걷거나 다가가서 '만질' 수 있던 것 → 3.5m 안으로 오면 바로 숨음
+                Vector3 fq = faceQuad.position; fq.y = p.y;
+                bool tooClose = Vector3.Distance(fq, p) < 3.5f;
+                if (shortStayOver || tooClose || (total > 0.1f && progress >= hideAt))
                 {
                     faceHiding = true;
                     faceHideStart = Time.time;

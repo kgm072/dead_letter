@@ -221,6 +221,20 @@ namespace DeadLetter.DebugTools
             AddButton(endlessRow2, "무입력 탈출", () => RunHorror("무입력 탈출 시간 변경", h => { h.EndlessIdleEscape = Cycle(h.EndlessIdleEscape, 3f, 6f, 10f); return true; }));
             AddButton(endlessRow2, "돌입 시간", () => RunHorror("돌입 지속 시간 변경", h => { h.EndlessActiveTime = Cycle(h.EndlessActiveTime, 12f, 25f, 45f); return true; }));
 
+            // 이상현상 (v112)
+            Transform anomalyRow = CreateRow(content, "Anomaly Row");
+            AddButton(anomalyRow, "진단 내용 복사", () => Run("진단 내용 복사 (메신저에 붙여넣기)", () =>
+            {
+                string rep = DeadLetter.Interaction.DeadLetterRuntimeFixes.Report.ToString() + DeadLetter.UI.IdentityPortrait.Report.ToString()
+                             + DeadLetter.Interaction.DeadLetterRuntimeFixes.AimReport();
+                GUIUtility.systemCopyBuffer = string.IsNullOrEmpty(rep) ? "(진단 내용 없음)" : rep;
+                return true;
+            }));
+            AddButton(anomalyRow, "작업 이상현상 지금", () => RunHorror("작업 중 이상현상 하나 (지금 일차 세기)", h => h.DebugWorkAnomaly()));
+            AddButton(anomalyRow, "작업 이상현상 켜기/끄기", () => RunHorror("작업 중 이상현상 켜기/끄기", h => { h.WorkAnomaliesEnabled = !h.WorkAnomaliesEnabled; return true; }));
+            AddButton(anomalyRow, "붙잡힘(무한복도 안)", () => RunHorror("무한 복도 안에서 바로 붙잡힘 — 먼저 '바로 돌입'", h => h.DebugGrabNow()));
+            AddButton(anomalyRow, "복도 안 이상현상 켜기/끄기", () => RunHorror("끝없는 복도 안 이상현상 켜기/끄기", h => { h.EndlessAnomaliesEnabled = !h.EndlessAnomaliesEnabled; return true; }));
+
             // 엔딩 / 히든방
             AddLabel(content, "엔딩 · 히든방", 17, GetAccent(), 26f, TextAlignmentOptions.Left);
             Transform endingRow = CreateRow(content, "Ending Row");
@@ -307,7 +321,7 @@ namespace DeadLetter.DebugTools
             if ((taskState.CurrentDay != 2 && taskState.CurrentDay != 3) || dayCycle.CurrentPackageRequest == null)
             {
                 value.AppendLine("택배 민원 상태 없음");
-                if (HorrorEvents.Instance != null) value.AppendLine(HorrorEvents.Instance.DebugStatus);
+                if (HorrorEvents.Instance != null) { value.AppendLine(HorrorEvents.Instance.DebugStatus); value.AppendLine(HorrorEvents.Instance.AnomalyStatus); }
                 statusText.text = value.ToString();
                 return;
             }
@@ -343,7 +357,7 @@ namespace DeadLetter.DebugTools
                     request => request.Definition.RequestId == definition.RelatedRequestId);
                 value.AppendLine($"연계 민원 완료: {Flag(related != null && related.Completed)}");
             }
-            if (HorrorEvents.Instance != null) value.AppendLine(HorrorEvents.Instance.DebugStatus);
+            if (HorrorEvents.Instance != null) { value.AppendLine(HorrorEvents.Instance.DebugStatus); value.AppendLine(HorrorEvents.Instance.AnomalyStatus); }
             statusText.text = value.ToString();
         }
 

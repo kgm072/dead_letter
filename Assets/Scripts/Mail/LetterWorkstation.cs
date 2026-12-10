@@ -78,7 +78,7 @@ namespace DeadLetter.Mail
                 {
                     autoCloseAt = -1f;
                     CloseWorkspace();
-                    DeadLetter.UI.PaperNotice.Show("편지를 들었습니다 — 우표 부착 · 날인 완료. 우편함에 넣으세요.", 5f);
+                    DeadLetter.UI.PaperNotice.Show("편지를 들었습니다. 우표 부착 · 날인 완료. 우편함에 넣으세요.", 5f);
                 }
             }
             else autoCloseAt = -1f;
@@ -127,16 +127,13 @@ namespace DeadLetter.Mail
             GUIUtility.RotateAroundPivot(-0.6f, head.center);
             Rect H(float lx, float ly, float w, float h) => new(head.x + lx * S, head.y + ly * S, w * S, h * S);
             DeadLetter.UI.PaperUI.Text(H(32, 30, 400, 24), DeadLetter.UI.PaperUI.Spaced($"WORKBENCH · DAY {taskState.CurrentDay:00}"), mono, 15f, soft);
-            DeadLetter.UI.PaperUI.Text(H(420, 26, 244, 24), DeadLetter.UI.PaperUI.Spaced($"No. {LetterNumber()}"), mono, 15f, soft, TextAnchor.MiddleRight);
+            // (v117) QA: 접수 번호는 뺌 (No. 표시 포함)
             DeadLetter.UI.PaperUI.Text(H(30, 56, 640, 76), "편지 처리 작업대", serif, 50f, ink);
             DeadLetter.UI.PaperUI.Fill(H(32, 130, 636, 2), ink);
             float nx = 32f;
             DeadLetter.UI.PaperUI.Text(H(nx, 146, 90, 40), "민원인", serifR, 21f, soft);
             string customer = GetCustomerDisplayName(taskState.CustomerDisplayName);
             DeadLetter.UI.PaperUI.Text(H(nx + 76, 140, 220, 48), customer, serifR, 29f, pen);
-            float cw = DeadLetter.UI.PaperUI.Measure(customer, serifR, 29f).x / S;
-            DeadLetter.UI.PaperUI.Text(H(nx + 120 + cw, 146, 110, 40), "접수 번호", serifR, 21f, soft);
-            DeadLetter.UI.PaperUI.Text(H(nx + 226 + cw, 146, 300, 40), GetLetterDisplayId(taskState.LetterId), monoB, 20f, ink);
             GUI.matrix = m0;
 
             // 봉투
@@ -145,17 +142,22 @@ namespace DeadLetter.Mail
             Matrix4x4 m1 = GUI.matrix;
             GUIUtility.RotateAroundPivot(-0.5f, env.center);
             Rect E(float lx, float ly, float w, float h) => new(env.x + lx * S, env.y + ly * S, w * S, h * S);
-            DeadLetter.UI.PaperUI.Text(E(56, 56, 500, 40), "데 드  레 터  우 편 국", serif, 25f, new Color(0.62f, 0.16f, 0.13f, 1f));
-            DeadLetter.UI.PaperUI.Text(E(56, 96, 600, 24), DeadLetter.UI.PaperUI.Spaced("DEAD LETTER POST OFFICE · NIGHT DESK"), mono, 14f, new Color(0.62f, 0.16f, 0.13f, 0.85f));
+            DeadLetter.UI.PaperUI.Text(E(56, 56, 500, 40), "데드레터 우편국", serif, 25f, new Color(0.62f, 0.16f, 0.13f, 1f));   // (v134) 영어 부제 삭제
             DeadLetter.UI.PaperUI.Text(E(306, 352, 100, 20), DeadLetter.UI.PaperUI.Spaced("TO"), mono, 13f, soft);
             DeadLetter.UI.PaperUI.Text(E(304, 366, 700, 76), "[받는 사람] 귀하", serifR, 56f, pen);
             DeadLetter.UI.PaperUI.Text(E(306, 436, 700, 48), "[받는 주소 · 호수]", serifR, 34f, pen);
 
-            // 도장 날인 위치 (빨간 점선 칸 — 기존 DEADLETTER 도장 모양에 맞춘 가로 칸)
-            Rect postmarkArea = E(470, 120, 340, 112);
-            // 우표 부착 위치 (점선 네모)
-            Rect stampArea = E(836, 46, 172, 200);
+            // (v134) 우표는 오른쪽 위에서 왼쪽으로 한 장씩 나란히 (크기 그대로), 도장 날인 칸은 우표 줄 아래로
             bool holdingStamp = GetSelectedStamp(selectedTool) != LetterStamp.None;
+            int count = 0;
+            foreach (StampKind k in Kinds)
+                if ((taskState.AttachedStamps & k.Stamp) != 0) count++;
+            const float StampSize = 130f, StampStep = 142f;
+            int slots = Mathf.Clamp(count + (holdingStamp && (taskState.AttachedStamps & GetSelectedStamp(selectedTool)) == 0 ? 1 : 0), 1, 4);
+            Rect Slot(int i) => E(1008f - StampSize - i * StampStep, 56f, StampSize, StampSize);
+            Rect stampArea = Rect.MinMaxRect(Slot(slots - 1).xMin - 6f * S, Slot(0).yMin - 10f * S, Slot(0).xMax + 6f * S, Slot(0).yMax + 10f * S);
+            // 도장 날인 위치 (빨간 점선 칸 — 기존 DEADLETTER 도장 모양에 맞춘 가로 칸)
+            Rect postmarkArea = E(600, 206, 340, 112);
             if (taskState.PostmarkApplied && PostmarkTexture != null)
             {
                 Matrix4x4 pm = GUI.matrix;
@@ -172,15 +174,22 @@ namespace DeadLetter.Mail
                 DeadLetter.UI.PaperUI.Text(new Rect(postmarkArea.x, postmarkArea.y + 26f * S, postmarkArea.width, 32f * S), "도장 날인 위치", serif, 22f, rc, TextAnchor.MiddleCenter);
                 DeadLetter.UI.PaperUI.Text(new Rect(postmarkArea.x, postmarkArea.y + 62f * S, postmarkArea.width, 20f * S), DeadLetter.UI.PaperUI.Spaced("SEAL HERE"), mono, 12f, rc, TextAnchor.MiddleCenter);
             }
-            DashedRect(stampArea, new Color(0.25f, 0.22f, 0.18f, holdingStamp ? 0.95f : 0.6f), S);
-            DeadLetter.UI.PaperUI.Text(new Rect(stampArea.x, stampArea.yMax - 24f * S, stampArea.width, 20f * S), DeadLetter.UI.PaperUI.Spaced("STAMP"), mono, 12f, soft, TextAnchor.MiddleCenter);
-            // 붙인 우표 (여러 장이면 겹쳐서)
+            // 우표 붙일 자리: 아무것도 안 붙었을 때는 첫 칸, 우표를 들고 있으면 다음 빈 칸에 점선
+            if (count == 0 || (holdingStamp && slots > count))
+            {
+                Rect next = Slot(Mathf.Min(count, 3));
+                DashedRect(next, new Color(0.25f, 0.22f, 0.18f, holdingStamp ? 0.95f : 0.6f), S);
+                if (count == 0)
+                    DeadLetter.UI.PaperUI.Text(new Rect(next.x, next.yMax - 24f * S, next.width, 20f * S), "우표", serifR, 14f, soft, TextAnchor.MiddleCenter);
+            }
+            // 붙인 우표: 같은 크기로 오른쪽부터 왼쪽으로 나란히
             int n = 0;
             foreach (StampKind k in Kinds)
                 if ((taskState.AttachedStamps & k.Stamp) != 0)
                 {
-                    Rect st = new(stampArea.x + (16f + n * 14f) * S, stampArea.y + (16f + n * 12f) * S, 130f * S, 130f * S);
-                    DrawStampArt(st, k, k.Name, 24f, (n % 2 == 0 ? 3f : -4f));
+                    Rect sr = Slot(n);
+                    Rect st = new(sr.x, sr.y, sr.width, sr.height);
+                    DrawStampArt(st, k, k.Name, 24f, (n % 2 == 0 ? 3f : -3f));
                     n++;
                 }
             GUI.matrix = m1;
@@ -304,8 +313,10 @@ namespace DeadLetter.Mail
         {
             Color ink = DeadLetter.UI.PaperUI.Ink, soft = DeadLetter.UI.PaperUI.InkSoft, red = DeadLetter.UI.PaperUI.StampRed;
             Color cream = new(0.92f, 0.88f, 0.8f, 1f);
-            DeadLetter.UI.PaperUI.Sheet(board, "wood", 0f, 16f);
-            DeadLetter.UI.PaperUI.Fill(board, new Color(0f, 0f, 0f, 0.25f));
+            // (v129) QA-02: 나뭇결 제거 — 작업대 책상 색에 맞춘 어두운 갈색 판 (무늬 없음)
+            DeadLetter.UI.PaperUI.Fill(new Rect(board.x + 8f * S, board.y + 16f * S, board.width, board.height), new Color(0f, 0f, 0f, 0.35f));
+            DeadLetter.UI.PaperUI.Fill(board, new Color(0.17f, 0.13f, 0.1f, 1f));
+            DeadLetter.UI.PaperUI.Frame(board, new Color(0.32f, 0.26f, 0.2f, 1f), 2f);
             Rect B(float lx, float ly, float w, float h) => new(board.x + lx * S, board.y + ly * S, w * S, h * S);
             DeadLetter.UI.PaperUI.Text(B(34, 30, 400, 60), "작업 도구", DeadLetter.UI.PaperUI.Serif, 38f, cream);
             DeadLetter.UI.PaperUI.Text(B(400, 50, 204, 30), DeadLetter.UI.PaperUI.Spaced("TOOLS"), DeadLetter.UI.PaperUI.MonoFont, 13f, new Color(cream.r, cream.g, cream.b, 0.7f), TextAnchor.MiddleRight);

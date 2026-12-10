@@ -345,12 +345,20 @@ namespace DeadLetter.Interaction
         private static Material MetalMaterial()
         {
             if (metal != null) return metal;
-            Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
+            // (v127) 빌드에서 분홍색으로 깨지던 것: 빌드에 'URP/Unlit' 셰이더가 안 들어가면
+            //        예전 대체 셰이더 'Unlit/Color'(URP 에서 못 그림 → 분홍)가 쓰였음
+            //        → 게임 전체가 쓰는 DeadLetter/FlatDark 를 먼저, 그다음 URP/Unlit, 마지막은 항상 들어 있는 Sprites/Default
+            Shader sh = Shader.Find("DeadLetter/FlatDark");
+            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
             metal = new Material(sh) { name = "Counter Glass Rim (Runtime)" };
             Color c = new(0.22f, 0.22f, 0.21f, 1f);
+            if (metal.HasProperty("_BaseMap")) metal.SetTexture("_BaseMap", Texture2D.whiteTexture);
             if (metal.HasProperty("_BaseColor")) metal.SetColor("_BaseColor", c);
             if (metal.HasProperty("_Color")) metal.SetColor("_Color", c);
             if (metal.HasProperty("_Cull")) metal.SetFloat("_Cull", 0f);
+            if (metal.HasProperty("_SelfBrightness")) metal.SetFloat("_SelfBrightness", 0.35f);   // 너무 까맣지 않게
+            Debug.Log($"[CounterGlass] 구멍 테두리 셰이더: {sh.name}");
             return metal;
         }
 

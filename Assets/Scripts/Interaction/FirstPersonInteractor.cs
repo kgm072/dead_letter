@@ -111,6 +111,10 @@ namespace DeadLetter.Interaction
             for (int hitIndex = 0; hitIndex < hitCount; hitIndex++)
             {
                 RaycastHit hit = raycastHits[hitIndex];
+                // (v142) 가구를 감싼 보이지 않는 '몸 막이' 상자(이름 'Collider - ...', 보이는 모델 없음)는 상호작용 광선이 그냥 통과
+                //  (창구 책상의 막이 상자가 모니터 아래쪽을 가려서 모니터 윗부분만 상호작용되던 문제)
+                if (IsInvisibleBlocker(hit.collider))
+                    continue;
                 MonoBehaviour[] behaviours = hit.collider.GetComponentsInParent<MonoBehaviour>();
                 IInteractionRaycastPassthrough hitPassthrough = null;
                 foreach (MonoBehaviour behaviour in behaviours)
@@ -134,6 +138,9 @@ namespace DeadLetter.Interaction
                         return false;
                     }
 
+                    // (v135) 넓힌 판정 상자(모니터·컨베이어 전체)는 그 안에 있는 진짜 상호작용 물체(박스 등)를 가리지 않게
+                    if (InteractionReachProxy.IsProxy(behaviour) && TryPickInsideProxy(hitIndex, hitCount, hit.collider))
+                        return true;
                     SetTarget(interactable, behaviour);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     DrawDebugRay(ray, hit.distance, true);
@@ -163,6 +170,31 @@ namespace DeadLetter.Interaction
             DrawDebugRay(ray, LongReach, false);
             LogDebugHit(null, null, 0f);
 #endif
+            return false;
+        }
+
+        private static bool IsInvisibleBlocker(Collider c)
+        {
+            if (c == null || !c.name.StartsWith("Collider - ")) return false;
+            return !c.TryGetComponent(out Renderer r) || !r.enabled;
+        }
+
+        private bool TryPickInsideProxy(int proxyIndex, int hitCount, Collider proxyBox)
+        {
+            for (int i = proxyIndex + 1; i < hitCount; i++)
+            {
+                RaycastHit h = raycastHits[i];
+                if (h.distance > interactionDistance) break;
+                if (!proxyBox.bounds.Contains(h.point)) break;   // 상자 밖이면 끝
+                foreach (MonoBehaviour behaviour in h.collider.GetComponentsInParent<MonoBehaviour>())
+                {
+                    if (behaviour is not IInteractable interactable) continue;
+                    if (InteractionReachProxy.IsProxy(behaviour)) continue;
+                    if (behaviour is IConditionalInteractable conditional && !conditional.CanInteract(gameObject)) continue;
+                    SetTarget(interactable, behaviour);
+                    return true;
+                }
+            }
             return false;
         }
 

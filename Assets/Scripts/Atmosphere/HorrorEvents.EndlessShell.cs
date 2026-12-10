@@ -45,11 +45,15 @@ namespace DeadLetter.Atmosphere
                 o.y = eye.y;
                 // 가로: 옆 복도 중심선 기준 (플레이어가 한쪽에 붙어 있어도 정확히)
                 Vector3 c = o + perp * Vector3.Dot(eye - o, perp);
-                if (Physics.Raycast(c, perp, out RaycastHit h, 6f, ~0, QueryTriggerInteraction.Ignore)) right = Mathf.Min(right, h.distance + Vector3.Dot(c - o, perp));
-                if (Physics.Raycast(c, -perp, out h, 6f, ~0, QueryTriggerInteraction.Ignore)) left = Mathf.Min(left, h.distance - Vector3.Dot(c - o, perp));
-                if (Physics.Raycast(c, -up, out h, 4f, ~0, QueryTriggerInteraction.Ignore)) { floorY = gotFloor ? Mathf.Max(floorY, h.point.y) : h.point.y; gotFloor = true; }
-                if (Physics.Raycast(c, up, out h, 6f, ~0, QueryTriggerInteraction.Ignore)) { ceilY = gotCeil ? Mathf.Min(ceilY, h.point.y) : h.point.y; gotCeil = true; }
+                // (v113) 플레이어 몸(캐릭터 충돌체)은 무시 — 눈에서 아래로 쏜 광선이 내 몸에 맞아
+                //        바닥이 눈 바로 아래에 생겨 '바퀴벌레 시야'처럼 낮아 보이던 원인
+                if (ShellRay(c, perp, 6f, out RaycastHit h)) right = Mathf.Min(right, h.distance + Vector3.Dot(c - o, perp));
+                if (ShellRay(c, -perp, 6f, out h)) left = Mathf.Min(left, h.distance - Vector3.Dot(c - o, perp));
+                if (ShellRay(c, -up, 4f, out h)) { floorY = gotFloor ? Mathf.Max(floorY, h.point.y) : h.point.y; gotFloor = true; }
+                if (ShellRay(c, up, 6f, out h)) { ceilY = gotCeil ? Mathf.Min(ceilY, h.point.y) : h.point.y; gotCeil = true; }
             }
+            // 바닥이 발보다 높게 잡히면(혹시 다른 물체에 맞음) 발 높이로
+            if (playerController != null) floorY = Mathf.Min(floorY, playerController.bounds.min.y + 0.05f);
             left = Mathf.Clamp(left, 0.6f, corridorHalfWidth * 1.5f) - 0.03f;
             right = Mathf.Clamp(right, 0.6f, corridorHalfWidth * 1.5f) - 0.03f;
             floorY += 0.015f;
@@ -99,6 +103,20 @@ namespace DeadLetter.Atmosphere
                 r.enabled = false;
                 endlessHidden.Add(r);
             }
+        }
+
+        /// <summary>플레이어 몸·트리거를 뺀 가장 가까운 충돌</summary>
+        private bool ShellRay(Vector3 origin, Vector3 dir, float maxDist, out RaycastHit best)
+        {
+            best = default;
+            float bd = float.MaxValue;
+            foreach (RaycastHit h in Physics.RaycastAll(origin, dir, maxDist, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (h.collider is CharacterController) continue;
+                if (player != null && h.collider.transform.IsChildOf(player.transform)) continue;
+                if (h.distance < bd) { bd = h.distance; best = h; }
+            }
+            return bd < float.MaxValue;
         }
 
         private void AddShellLamp(Vector3 ceilingPoint, Vector3 perp)

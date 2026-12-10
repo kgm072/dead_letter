@@ -59,7 +59,7 @@ namespace DeadLetter.UI
             controller = owner;
             open = true;
             confirm = 0;
-            pausedAt = $"{ShiftClock.Text} — {(string.IsNullOrEmpty(PlaceName.Current) ? "근무지" : PlaceName.Current)}에서 멈춤";
+            pausedAt = $"{ShiftClock.Text}, {(string.IsNullOrEmpty(PlaceName.Current) ? "근무지" : PlaceName.Current)}에서 멈춤";
             openedFrame = Time.frameCount;
             savedTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
             savedAudioPause = AudioListener.pause;
@@ -133,7 +133,10 @@ namespace DeadLetter.UI
             // 클립보드
             Rect board = PaperUI.R(640, 36, 640, 1004);
             Matrix4x4 m = GUI.matrix;   // 기울이지 않고 반듯하게
-            PaperUI.Sheet(board, "wood", 0f, 18f);
+            // (v145) 나뭇결 제거 (작업 도구 판과 같은 무늬 없는 어두운 갈색 판)
+            PaperUI.Fill(new Rect(board.x + 8f * S, board.y + 18f * S, board.width, board.height), new Color(0f, 0f, 0f, 0.35f));
+            PaperUI.Fill(board, new Color(0.17f, 0.13f, 0.1f, 1f));
+            PaperUI.Frame(board, new Color(0.32f, 0.26f, 0.2f, 1f), 2f);
             Rect paper = new(board.x + 34f * S, board.y + 78f * S, board.width - 68f * S, board.height - 112f * S);
             PaperUI.Image(paper, "paper", Color.white);
             // 공책 줄
@@ -194,7 +197,7 @@ namespace DeadLetter.UI
         private static void DrawTally(Rect area, int count, float S)
         {
             Color pen = PaperUI.PenBlue;
-            if (count <= 0) { PaperUI.Text(area, "—", PaperUI.SerifR, 34f, pen, TextAnchor.MiddleRight); return; }
+            if (count <= 0) { PaperUI.Text(area, "-", PaperUI.SerifR, 34f, pen, TextAnchor.MiddleRight); return; }
             int groups = Mathf.CeilToInt(count / 5f);
             float gw = 46f * S, gap = 18f * S, t = 3.4f * S;
             float x = area.xMax - groups * gw - (groups - 1) * gap;

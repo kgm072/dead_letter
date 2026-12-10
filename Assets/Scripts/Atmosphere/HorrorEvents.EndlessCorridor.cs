@@ -221,7 +221,7 @@ namespace DeadLetter.Atmosphere
                     endlessDark = 0f;
                     if (!endlessEnabled || Day < Mathf.Max(2, endlessFromDay) || region != Region.Corridor) break;
                     if (player != null && !player.InputEnabled) break;
-                    if (endlessNextTry < 0f) endlessNextTry = Time.time + Random.Range(endlessInterval.x, endlessInterval.y);
+                    if (endlessNextTry < 0f) endlessNextTry = Time.time + Random.Range(endlessInterval.x, endlessInterval.y) * EndlessIntervalScale;
                     if (Time.time >= endlessNextTry)
                     {
                         if (PickArm(p, out _)) StartPrecursor();
@@ -230,14 +230,25 @@ namespace DeadLetter.Atmosphere
                     break;
 
                 case EndlessPhase.Precursor:
-                    // 서서히 극도로 어두워짐 (처음 3초)
-                    endlessDark = Mathf.Lerp(0f, endlessPrecursorDark, Mathf.SmoothStep(0f, 1f, t / 3f));
+                    // (v134) 새 진입 규칙: 암전 + 심장 박동 3초
+                    //   - 처음 1초 동안의 입력은 세지 않음
+                    //   - 1~3초 사이에 입력(키·마우스)이 하나라도 있으면 → 3초가 다 되면 무한 복도 돌입
+                    //   - 3초 동안 아무 입력이 없으면 → 3초가 다 되면 탈출 (어둠이 풀림)
+                    endlessDark = Mathf.Lerp(0f, 0.97f, Mathf.SmoothStep(0f, 1f, t / 0.5f));   // 빠르게 암전
                     if (drone != null) drone.volume = 0.12f * endlessDark;
+                    if (precursorBeats < 4 && t >= precursorBeats * 0.78f)
+                    {
+                        PlayAt(HeartClip, BehindCamera(0.5f, 0f), 0.95f, 1f);   // 등 뒤에서 심장 박동
+                        precursorBeats++;
+                    }
                     // 전조 중에 복도를 벗어나면(방·교차로) 돌입하지 않고 풀림 → 엉뚱한 자리에서 돌입해 벽 속에 끼던 문제
                     if (region != Region.Corridor || !PickArm(p, out Vector3 nowAxis) || Vector3.Dot(nowAxis, endlessAxis) < 0.9f) { BeginRecover(); break; }
-                    if (t > 1.5f && moving) { StartActive(); break; }                 // 움직이면 돌입
-                    if (Time.time - endlessLastInput > endlessIdleEscape) { BeginRecover(); break; } // 가만히 있으면 탈출
-                    if (t > endlessPrecursorTime) BeginRecover();                       // 시간이 지나면 탈출
+                    if (t >= 1f && anyInput) precursorInput = true;
+                    if (t >= PrecursorSeconds)
+                    {
+                        if (precursorInput) StartActive();   // 입력이 있었음 → 돌입
+                        else BeginRecover();                 // 가만히 있었음 → 탈출
+                    }
                     break;
 
                 case EndlessPhase.Active:
@@ -247,13 +258,13 @@ namespace DeadLetter.Atmosphere
                     // 걸을수록 복도가 늘어나 보이게 (돌입 직후 조금 + 걸은 거리만큼)
                     UpdateStretch(Mathf.Clamp01(0.25f * Mathf.Clamp01(t / 4f) + endlessWalked / 30f));
                     SetEndlessWorld(Mathf.MoveTowards(endlessFogWeight, 1f, Time.deltaTime * 2.5f));
-                    if (t > endlessActiveTime) BeginRecover();
+                    if (t > endlessActiveTime * EndlessActiveScale) BeginRecover();   // 3일차는 더 길게 (v112)
                     break;
 
                 case EndlessPhase.Recover:
                     // 1) 완전히 깜깜해짐 (소리도 사라짐)
                     // 전조에서 끝날 때는 깜깜해지는 단계 없이 지금 어둠에서 바로 서서히 풀림
-                    float blackIn = endlessRecoverFromActive ? 1.1f : 0f;
+                    float blackIn = endlessRecoverFromActive ? (endlessFastBlack ? 0.06f : 1.1f) : 0f;
                     if (t < blackIn)
                     {
                         float a = Mathf.SmoothStep(0f, 1f, t / blackIn);
@@ -322,6 +333,10 @@ namespace DeadLetter.Atmosphere
             return any || moving;
         }
 
+        private const float PrecursorSeconds = 3f;
+        private bool precursorInput;
+        private int precursorBeats;
+
         private bool StartPrecursor()
         {
             if (!PickArm(player.transform.position, out endlessAxis)) return false;
@@ -330,6 +345,8 @@ namespace DeadLetter.Atmosphere
             endlessLastInput = Time.time;
             endlessWalked = 0f;
             endlessHavePrev = false;
+            precursorInput = false;
+            precursorBeats = 0;
             if (drone != null && !drone.isPlaying) { drone.volume = 0f; drone.Play(); }
             return true;
         }
@@ -375,8 +392,12 @@ namespace DeadLetter.Atmosphere
             endlessNextTry = Mathf.Max(endlessNextTry, Time.time + 10f);
         }
 
+        /// <summary>(v124) 붙잡힘 실패: 암전을 바로 (서서히 어두워지지 않음)</summary>
+        private bool endlessFastBlack;
+
         private void ResetEndless()
         {
+            endlessFastBlack = false;
             endlessPhase = EndlessPhase.Idle;
             endlessDark = 0f;
             stretchK = 0f;
@@ -387,7 +408,7 @@ namespace DeadLetter.Atmosphere
             endlessBlack = 0f;
             DestroyEndlessScenery();
             endlessVoid = null;
-            endlessNextTry = Time.time + Random.Range(endlessInterval.x, endlessInterval.y);
+            endlessNextTry = Time.time + Random.Range(endlessInterval.x, endlessInterval.y) * EndlessIntervalScale;   // 3일차는 더 잦게 (v112)
         }
 
         /// <summary>
@@ -541,6 +562,7 @@ namespace DeadLetter.Atmosphere
 
         private void LateUpdate()
         {
+            ApplyCameraShake();   // (v121) 손·붙잡힘 때 화면 떨림
             EndlessHorrorActive = endlessPhase == EndlessPhase.Precursor || endlessPhase == EndlessPhase.Active;
             EndlessFullyActive = endlessPhase == EndlessPhase.Active;
             if (endlessPhase == EndlessPhase.Active && player != null && endlessFogWeight > 0.97f) LoopInArm();

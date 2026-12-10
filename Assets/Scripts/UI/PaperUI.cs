@@ -173,10 +173,14 @@ namespace DeadLetter.UI
         /// <summary>글자 사이 띄운 영문 (FORM No.7 같은 타자기 글씨)</summary>
         public static string Spaced(string s, int spaces = 1)
         {
+            // (v134) 글자 사이를 띄워 쓰던 장식(D E A D  L E T T E R)은 없앰 — 그대로 씀
+            return s;
+#pragma warning disable CS0162
             var sb = new System.Text.StringBuilder(s.Length * 2);
             string gap = new(' ', spaces);
             for (int i = 0; i < s.Length; i++) { sb.Append(s[i]); if (i < s.Length - 1 && s[i] != ' ') sb.Append(gap); }
             return sb.ToString();
+#pragma warning restore CS0162
         }
 
         public static Vector2 Measure(string text, Font font, float size)

@@ -609,14 +609,16 @@ namespace DeadLetter.Characters
         private void PoseWaddle(Vector3 R, Vector3 U, Vector3 F, float t, float w, float s, float c, float breath)
         {
             // 몸통: 걸음에 맞춰 좌우로 기울기 (발을 디딘 쪽으로), 서 있을 때는 아주 천천히 흔들기
-            float roll = w * waddleRoll * s + (1f - w) * Mathf.Sin(t * 1.1f) * 1.5f;
+            // (v145) 물건(3일차 인형탈 상자 등)을 두 손으로 들고 있을 때는 몸·머리 흔들기를 멈춤 (걸을 때 기울기만 조금)
+            float still = 1f - Mathf.Clamp01(bothW);
+            float roll = w * waddleRoll * s * Mathf.Lerp(0.3f, 1f, still) + (1f - w) * Mathf.Sin(t * 1.1f) * 1.5f * still;
             Tilt(B.Hips, F, roll);
             Tilt(B.Spine, R, breath * 0.6f + w * 2f);
 
             // 머리: 몸과 반대로 살짝 기울여 균형 + 대화 중에는 갸웃갸웃
-            float headTilt = -roll * 0.5f + talkWeight * Mathf.Sin(t * 3.2f) * 7f;
+            float headTilt = -roll * 0.5f + talkWeight * Mathf.Sin(t * 3.2f) * 7f * still;
             Tilt(B.Head, F, headTilt);
-            Tilt(B.Head, R, Mathf.Sin(t * 0.6f) * 1.5f + talkWeight * Mathf.Sin(t * 6.5f) * talkNodAngle * 0.5f);
+            Tilt(B.Head, R, (Mathf.Sin(t * 0.6f) * 1.5f + talkWeight * Mathf.Sin(t * 6.5f) * talkNodAngle * 0.5f) * still);
 
             // 팔: 조금만 내리고(옷 꺾임 방지), 몸이 기울 때 바깥으로 살짝 벌어지게
             float gesture = talkWeight * (0.6f + 0.4f * Mathf.Sin(t * 2.6f));

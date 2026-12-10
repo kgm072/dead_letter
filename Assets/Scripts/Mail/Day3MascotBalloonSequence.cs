@@ -43,6 +43,8 @@ namespace DeadLetter.Mail
         private bool hasPlayed;
 
         public bool IsPlaying => sequenceRoutine != null;
+        /// <summary>(v144) 상자를 들고 있는 중 (두 손 들기 자세에 씀)</summary>
+        public bool HoldingBox => visualRoot != null && visualRoot.gameObject.activeSelf;
         public bool HasPlayed => hasPlayed;
 
         private void Awake()
@@ -88,6 +90,13 @@ namespace DeadLetter.Mail
             DestroyMaterial(balloonMaterial);
         }
 
+        // (v136) 상자를 인형탈 손에 든 채로: 열리는 동안·열린 뒤에도 손 위치를 따라감 (책상과 겹치지 않게)
+        private void LateUpdate()
+        {
+            if (visualRoot != null && visualRoot.gameObject.activeSelf)
+                PlaceRevealInFrontOfCustomer();
+        }
+
         private void HandleDialogueEvent(string eventId)
         {
             TryStartForDialogueEvent(eventId);
@@ -117,6 +126,7 @@ namespace DeadLetter.Mail
 
             leftLid.localRotation = Quaternion.identity;
             rightLid.localRotation = Quaternion.identity;
+            balloon.gameObject.SetActive(true);
             balloon.localPosition = new Vector3(0f, 0.24f, 0f);
             balloon.localScale = FinalBalloonScale * 0.08f;
             balloonString.gameObject.SetActive(false);
@@ -151,6 +161,23 @@ namespace DeadLetter.Mail
                 yield return null;
             }
 
+            // (v136) 다 올라온 뒤 풍선 꼬리가 천장 아래 남던 것:
+            //  상자에서 풀려나 줄(꼬리)까지 통째로 천장 위로 완전히 빠져나갈 때까지 올라간 뒤 사라짐
+            balloonString.gameObject.SetActive(false);   // 상자에 묶인 줄은 풀림
+            float ceiling = CeilingAbove(visualRoot.position + Vector3.up * 0.35f);
+            Vector3 from = balloon.localPosition;
+            float flyAway = 0f;
+            while (flyAway < 3f)
+            {
+                flyAway += Time.unscaledDeltaTime;
+                balloon.localPosition = from + Vector3.up * (flyAway * 0.9f + flyAway * flyAway * 1.6f);
+                // 모델의 원점이 줄 아래 끝 → 원점이 천장보다 높아지면 꼬리까지 다 빠져나간 것
+                float tail = UseBalloonModel ? balloon.position.y : balloon.position.y - balloon.lossyScale.y * 0.5f;
+                if (tail > ceiling + 0.05f) break;
+                yield return null;
+            }
+            balloon.gameObject.SetActive(false);
+
             hasPlayed = true;
             sequenceRoutine = null;
             customer.SetDialogueEventGate(false);
@@ -162,7 +189,70 @@ namespace DeadLetter.Mail
             dayCycle ??= FindAnyObjectByType<DayCycleManager>();
         }
 
+        /// <summary>풍선 위 천장 높이 (못 찾으면 6m 위)</summary>
+        private float CeilingAbove(Vector3 from)
+        {
+            foreach (RaycastHit h in Physics.RaycastAll(from, Vector3.up, 10f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!h.collider.transform.IsChildOf(transform)) return Mathf.Min(h.point.y, from.y + 10f);
+            return from.y + 6f;
+        }
+
         private void PlaceRevealInFrontOfCustomer()
+        {
+            // (v136) 인형탈이 상자를 손에 든 채로 열도록: 두 손 사이(없으면 몸 앞 가슴 높이)에 상자를 둠
+            Camera cam = Camera.main;
+            Vector3 toward = cam != null ? cam.transform.position - transform.position : -transform.forward;
+            toward.y = 0f;
+            if (toward.sqrMagnitude <= 0.0001f) toward = -transform.forward;
+            toward.Normalize();
+
+            // (v144) 다른 손님이 큰 물품을 두 손으로 드는 것과 같은 자세 → 두 손 사이(HoldPoint)에 상자를 둠
+            var visual = GetComponent<DeadLetter.Characters.CustomerVisualSet>();
+            DeadLetter.Characters.CustomerProceduralAnimator pa = visual != null ? visual.CurrentAnimator : null;
+            if (pa != null && pa.BothHoldWeight > 0.3f)
+            {
+                Vector3 fwdBody = pa.BodyForward; fwdBody.y = 0f;
+                if (fwdBody.sqrMagnitude < 0.001f) fwdBody = toward;
+                visualRoot.position = pa.HoldPoint - Vector3.up * 0.13f;
+                visualRoot.rotation = Quaternion.LookRotation(fwdBody.normalized, Vector3.up);
+                return;
+            }
+
+            Bounds body = default; bool any = false;
+            foreach (Renderer r in GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled || r is ParticleSystemRenderer) continue;
+                if (visualRoot != null && r.transform.IsChildOf(visualRoot)) continue;
+                if (!any) { body = r.bounds; any = true; } else body.Encapsulate(r.bounds);
+            }
+            if (!any) { PlaceRevealBesideMonitor(); return; }
+
+            // 앞쪽으로 몸 두께의 절반 + 상자 깊이 절반만큼 (몸에 파묻히지 않게)
+            float front = Mathf.Abs(body.extents.x * toward.x) + Mathf.Abs(body.extents.z * toward.z);
+            Vector3 hold = new Vector3(body.center.x, body.min.y + body.size.y * 0.56f, body.center.z) + toward * (front * 0.6f + 0.2f);
+            Animator anim = GetComponentInChildren<Animator>();
+            if (anim != null && anim.isHuman)
+            {
+                Transform lh = anim.GetBoneTransform(HumanBodyBones.LeftHand), rh = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                if (lh != null && rh != null)
+                {
+                    Vector3 mid = (lh.position + rh.position) * 0.5f;
+                    if (Mathf.Abs(mid.y - hold.y) < body.size.y * 0.3f) hold = new Vector3(hold.x, mid.y, hold.z);
+                }
+            }
+            // 상자 바닥이 손 높이 조금 아래 (상자 중심이 0.13 위)
+            Vector3 pivot = hold - Vector3.up * 0.1f;
+            // 아래에 책상이 있으면 책상 위로 (겹치지 않게)
+            foreach (RaycastHit h in Physics.RaycastAll(pivot + Vector3.up * 0.6f, Vector3.down, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (h.collider.transform.IsChildOf(transform) || h.normal.y < 0.7f) continue;   // 위를 향한 면(책상 윗면)만
+                if (h.point.y > pivot.y - 0.02f) pivot.y = h.point.y + 0.03f;
+            }
+            visualRoot.position = pivot;
+            visualRoot.rotation = Quaternion.LookRotation(toward, Vector3.up);
+        }
+
+        private void PlaceRevealBesideMonitor()
         {
             Camera playerCamera = Camera.main;
             Vector3 towardPlayer = playerCamera != null

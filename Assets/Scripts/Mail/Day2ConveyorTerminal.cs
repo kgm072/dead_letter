@@ -11,9 +11,9 @@ namespace DeadLetter.Mail
         {
             Day2RequestRuntimeState request = dayCycle != null ? dayCycle.CurrentPackageRequest : null;
             if (request != null && request.Definition.RequestType == MailRequestType.Receive)
-                return "수령 박스는 컨베이어 X — 창구 민원인에게 직접 전달";
+                return "수령 박스는 컨베이어 X. 창구 민원인에게 직접 전달";
             if (dayCycle != null && !dayCycle.CanDispatchCurrentPackage(out string reason))
-                return $"컨베이어 발송 불가 — {reason}";
+                return $"컨베이어 발송 불가. {reason}";
             return "발송 박스 컨베이어 발송";
         }
 

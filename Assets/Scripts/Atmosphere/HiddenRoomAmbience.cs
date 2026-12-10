@@ -21,6 +21,9 @@ namespace DeadLetter.Atmosphere
     public sealed class HiddenRoomAmbience : MonoBehaviour
     {
         private Bounds room;
+        // (v113) 실제 방 바닥 구역 (방 본체 + 문까지 이어진 통로). 방 모델의 사각 경계는 'ㄱ'자 통로 때문에
+        //        옆 작업실(우체통 쪽)까지 덮어서, 거기 서기만 해도 하얗게 빛나던 문제 → 바닥 구역으로만 판정
+        private readonly System.Collections.Generic.List<Bounds> zones = new();
         private bool roomFound;
         private float nextScan;
         private Transform player;
@@ -97,9 +100,11 @@ namespace DeadLetter.Atmosphere
             }
 
             Vector3 p = player.position;
-            bool inside = p.x > room.min.x && p.x < room.max.x && p.z > room.min.z && p.z < room.max.z;
-            // 문턱을 넘어 충분히 들어오면 문을 닫고 영원히 잠금
-            Bounds deep = room; deep.Expand(new Vector3(-1.6f, 0f, -1.6f));
+            bool inside = InZones(p, 0f);
+            // 문턱을 넘어 충분히 들어오면(방 본체 안쪽) 문을 닫고 영원히 잠금
+            Bounds deep = zones[0];
+            float sh = Mathf.Min(1.0f, Mathf.Min(deep.size.x, deep.size.z) * 0.25f);
+            deep.Expand(new Vector3(-sh * 2f, 0f, -sh * 2f));
             if (!sealedIn && door != null && p.x > deep.min.x && p.x < deep.max.x && p.z > deep.min.z && p.z < deep.max.z)
             {
                 sealedIn = true;
@@ -131,10 +136,53 @@ namespace DeadLetter.Atmosphere
                     if (d.name.Contains("Hidden") || d.name.Contains("비밀")) { door = d; break; }
             if (roomFound)
             {
+                FindZones();
                 CollectRoomRenderers();
                 try { BuildDoorWall(); }
                 catch (System.Exception e) { Debug.LogWarning("[HiddenRoom] 문 벽 하얗게 만들기 실패: " + e.Message); }
             }
+        }
+
+        /// <summary>바닥 구역: 'Hidden Room Floor'(방 본체), 'Hidden Connector Floor'(문까지 통로). 못 찾으면 방 모델 경계</summary>
+        private void FindZones()
+        {
+            zones.Clear();
+            foreach (string nm in new[] { "Hidden Room Floor", "Hidden Connector Floor" })
+                foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (t.name != nm) continue;
+                    Bounds b;
+                    if (t.TryGetComponent(out Collider c) && c.enabled && c.gameObject.activeInHierarchy) b = c.bounds;
+                    else if (t.TryGetComponent(out Renderer r) && r.bounds.size.sqrMagnitude > 0.01f) b = r.bounds;
+                    else b = new Bounds(t.position, Vector3.Scale(t.lossyScale, Vector3.one));
+                    float top = b.max.y;
+                    float ceil = Mathf.Max(room.max.y, top + 3.5f);
+                    var z = new Bounds();
+                    z.SetMinMax(new Vector3(b.min.x, top - 0.6f, b.min.z), new Vector3(b.max.x, ceil, b.max.z));
+                    zones.Add(z);
+                    break;
+                }
+            if (zones.Count == 0) zones.Add(room);
+            Debug.Log($"[HiddenRoom] 비밀의 방 바닥 구역 {zones.Count}개로 판정 (작업실·우체통 쪽은 제외)");
+        }
+
+        /// <summary>p 가 비밀의 방(또는 문까지 통로) 바닥 위에 있는지. shrink: 가장자리에서 이만큼 안쪽만</summary>
+        private bool InZones(Vector3 p, float shrink)
+        {
+            foreach (Bounds z in zones)
+                if (p.x > z.min.x + shrink && p.x < z.max.x - shrink && p.z > z.min.z + shrink && p.z < z.max.z - shrink &&
+                    p.y > z.min.y - 0.5f && p.y < z.max.y + 0.5f) return true;
+            return false;
+        }
+
+        private bool TouchesZones(Bounds b, float pad)
+        {
+            foreach (Bounds z in zones)
+            {
+                Bounds e = z; e.Expand(new Vector3(pad * 2f, 0.6f, pad * 2f));
+                if (e.Intersects(b)) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -158,6 +206,16 @@ namespace DeadLetter.Atmosphere
                 }
             if (!hasLeaf) return;
 
+            // 문에 가장 가까운 바닥 구역(통로) 기준 (v113)
+            Bounds dz = zones[0];
+            float bestZ = float.MaxValue;
+            foreach (Bounds z in zones)
+            {
+                float d = (z.ClosestPoint(leaf.center) - leaf.center).sqrMagnitude;
+                if (d < bestZ) { bestZ = d; dz = z; }
+            }
+            dz.max = new Vector3(dz.max.x, Mathf.Max(dz.max.y, this.room.max.y), dz.max.z);
+            Bounds room = dz;          // 아래 계산은 이 구역 기준 (지역 변수로 가림)
             // 방 가운데 → 문 방향 = 벽의 바깥 방향 n
             Vector3 c = room.center;
             float dxMin = Mathf.Abs(leaf.center.x - room.min.x), dxMax = Mathf.Abs(leaf.center.x - room.max.x);
@@ -255,14 +313,14 @@ namespace DeadLetter.Atmosphere
                 if (nearWall && withinRoom && sameFloor) roomRenderers.Add(r);
             }
             // 방 경계에 걸친 나머지 물체(복도 모델 등) — 방 안에 있을 때만 통째로 흰색
-            Bounds touch = room; touch.Expand(new Vector3(0.3f, 0f, 0.3f));
+            // (v113) 방 바닥 구역에 맞닿은 것만 (사각 경계 전체가 아니라)
             var names = new System.Text.StringBuilder();
             foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (r is ParticleSystemRenderer || roomRenderers.Contains(r)) continue;
                 if (r.GetComponentInParent<HingedDoor>() != null || r.GetComponentInParent<FirstPersonController>() != null) continue;
                 if (r.transform.IsChildOf(transform) || r.GetComponentInParent<Canvas>() != null) continue;
-                if (!r.bounds.Intersects(touch)) continue;
+                if (!TouchesZones(r.bounds, 0.3f)) continue;
                 outerRenderers.Add(r);
                 names.Append(r.name).Append(", ");
             }
@@ -275,8 +333,6 @@ namespace DeadLetter.Atmosphere
         private void CollectRoomRenderers()
         {
             roomRenderers.Clear();
-            Bounds inner = room;
-            inner.Expand(new Vector3(-0.3f, 0f, -0.3f));
             foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (r is ParticleSystemRenderer || r.GetComponentInParent<HingedDoor>() != null) continue;
@@ -288,8 +344,7 @@ namespace DeadLetter.Atmosphere
                     Material sm = r.sharedMaterial;
                     shellTex = sm != null && sm.HasProperty(BaseMapId) ? sm.GetTexture(BaseMapId) : null;
                 }
-                Vector3 c = r.bounds.center;
-                bool inside = c.x > inner.min.x && c.x < inner.max.x && c.z > inner.min.z && c.z < inner.max.z && c.y > room.min.y - 0.5f && c.y < room.max.y + 0.5f;
+                bool inside = InZones(r.bounds.center, 0.3f);   // (v113) 방 바닥 구역 안의 것만
                 if (isRoom || inside) roomRenderers.Add(r);
             }
         }
@@ -362,16 +417,13 @@ namespace DeadLetter.Atmosphere
         /// <summary>방 안에 있는 소품(책상·편지 등)은 텍스처를 그대로 둠 — 벽 근처 조각만 흰색으로</summary>
         private bool IsInsideProp(Renderer r)
         {
-            Bounds inner = room;
-            inner.Expand(new Vector3(-0.3f, 0f, -0.3f));
-            Vector3 c = r.bounds.center;
-            return c.x > inner.min.x && c.x < inner.max.x && c.z > inner.min.z && c.z < inner.max.z;
+            return InZones(r.bounds.center, 0.3f);
         }
 
         private void ApplyLight()
         {
             ApplySelfBrightness(1f);  // 방은 항상 그림자 없이 고르게 밝음 (문을 열면 처음부터 하얗게 보임)
-            bool inRoom = player != null && room.Contains(new Vector3(player.position.x, room.center.y, player.position.z));
+            bool inRoom = player != null && InZones(player.position, 0f);
             if (inRoom || sealedIn) WhitenOuter(); else RestoreOuter();
             if (k > 0.05f) DisableSsao(); else RestoreSsao();
             if (k <= 0.001f)
@@ -391,8 +443,9 @@ namespace DeadLetter.Atmosphere
                 glow.shadows = LightShadows.None;
             }
             glow.enabled = true;
-            glow.transform.position = new Vector3(room.center.x, Mathf.Min(room.max.y - 0.4f, room.min.y + 2.4f), room.center.z);
-            glow.range = Mathf.Max(room.size.x, room.size.z) * 1.1f + 2f;
+            Bounds gz = zones[0];
+            glow.transform.position = new Vector3(gz.center.x, Mathf.Min(gz.max.y - 0.4f, gz.min.y + 0.6f + 2.4f), gz.center.z);
+            glow.range = Mathf.Max(gz.size.x, gz.size.z) * 1.1f + 2f;
             glow.intensity = 9f * k * (0.94f + 0.06f * Mathf.Sin(Time.time * 7f));
 
             // 빛 번짐 (URP Bloom) — 카메라 후처리가 꺼져 있으면 이 방에 있는 동안만 켬

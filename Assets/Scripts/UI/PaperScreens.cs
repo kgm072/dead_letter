@@ -89,7 +89,11 @@ namespace DeadLetter.UI
         /// <summary>오른쪽 아래 화면 번호 (01 - MAIN MENU 같은 작은 글씨)</summary>
         public static void Corner(string label)
         {
+            // (v134) 화면 구석의 '01 - MAIN MENU' 같은 시안 번호 표시는 안 그림 (작업용 표시라 게임에선 어색)
+            return;
+#pragma warning disable CS0162
             Text(new Rect(Screen.width - 420f * S, Screen.height - 52f * S, 380f * S, 24f * S), Spaced(label), MonoFont, 15f, new Color(0.55f, 0.52f, 0.48f, 0.8f), TextAnchor.MiddleRight);
+#pragma warning restore CS0162
         }
     }
 }
