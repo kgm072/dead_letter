@@ -18338,6 +18338,8 @@ MonoBehaviour:
   frameFallSeconds: 1.2
   scratchSeconds: 2
   cardSeconds: 5
+  creditsFadeSeconds: 0.5
+  creditsPageSeconds: 8
   revealPauseSeconds: 0.6
   completedMarkPauseSeconds: 0.8
   letterOpenSeconds: 0.7

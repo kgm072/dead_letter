@@ -358,6 +358,7 @@ namespace DeadLetter.Atmosphere
         /// <summary>등마다 깜빡임: 실제 조명의 세기를 바꾼다 (그림자도 같이 깜빡인다).</summary>
         // 다른 연출(HorrorEvents 의 전등 깜빡임 등)이 잠깐 곱하는 밝기
         private static readonly Dictionary<Light, float> ExternalMultipliers = new();
+        private const float CorridorLightMultiplier = 0.7f;
 
         /// <summary>등 하나의 밝기를 잠깐 바꾼다 (1 이면 원래대로).</summary>
         public static void SetLightMultiplier(Light light, float multiplier)
@@ -399,6 +400,9 @@ namespace DeadLetter.Atmosphere
                     lamps[i] = lamp;
                 }
                 if (ExternalMultipliers.TryGetValue(lamp.light, out float external)) k *= external;
+                string lightName = lamp.light.name;
+                if (lightName == "Hall Amber Light" || lightName.Contains("Corridor Light"))
+                    k *= CorridorLightMultiplier;
                 lamp.light.intensity = lamp.baseIntensity * k;
                 lamp.light.shadows = lampShadows && !lamp.light.name.Contains("Room Fill") ? LightShadows.Soft : LightShadows.None;
             }
