@@ -35,6 +35,8 @@ namespace DeadLetter.Endings
         [SerializeField, Min(.1f)] private float frameFallSeconds = 1.2f;
         [SerializeField, Min(.1f)] private float scratchSeconds = 2f;
         [SerializeField, Min(.1f)] private float cardSeconds = 5f;
+        [SerializeField, Min(.01f)] private float creditsFadeSeconds = .5f;
+        [SerializeField, Min(0f)] private float creditsPageSeconds = 8f;
         [SerializeField, Min(0)] private float revealPauseSeconds = .6f;
         [SerializeField, Min(0)] private float completedMarkPauseSeconds = .8f;
         [SerializeField, Min(.1f)] private float letterOpenSeconds = .7f;
@@ -45,6 +47,11 @@ namespace DeadLetter.Endings
         private Image cover;
         private TextMeshProUGUI title, skip;
         private Canvas overlay;
+        private EndingCreditsController credits;
+        private bool creditsPlaying;
+#if UNITY_EDITOR
+        private bool previewCredits;
+#endif
         private Canvas[] oldCanvases;
         private bool[] canvasStates;
         private bool oldPlayerInput, oldInteractorEnabled, oldCursorVisible, controlsCaptured;
@@ -282,6 +289,21 @@ namespace DeadLetter.Endings
 
         private void Update()
         {
+#if UNITY_EDITOR
+            if (previewCredits)
+            {
+                if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                    CloseCreditsPreview();
+                return;
+            }
+#endif
+            // The ending and its card have finished. Credits may be skipped on a first viewing.
+            if (creditsPlaying)
+            {
+                if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                    ReturnToMenu(true);
+                return;
+            }
             if (state == null || !state.Playing || returning || !state.CanSkip) return;
             held = Keyboard.current != null && Keyboard.current.escapeKey.isPressed ? held + Time.unscaledDeltaTime : 0;
             skip.text = $"ESC 길게 눌러 건너뛰기  {Mathf.Clamp01(held / skipHoldSeconds):P0}";
@@ -444,6 +466,14 @@ namespace DeadLetter.Endings
             skip.color = title.color;
             title.text = kind == EndingKind.Normal ? "NORMAL ENDING" : "TRUE ENDING";
             yield return Wait(cardSeconds);
+            title.text = "";
+            skip.text = "";
+            cover.sprite = null;
+            cover.color = Color.black;
+            SequenceStage = kind + " ending credits";
+            creditsPlaying = true;
+            yield return credits.Play(creditsFadeSeconds, creditsPageSeconds);
+            creditsPlaying = false;
             ReturnToMenu(true);
         }
         private IEnumerator Fade(Color color, float from, float to)
@@ -463,6 +493,8 @@ namespace DeadLetter.Endings
             if (returning || (!finishedViewing && !state.CanSkip)) return;
             returning = true;
             StopAllCoroutines();
+            creditsPlaying = false;
+            if (credits != null) credits.Hide();
             if (finishedViewing) EndingRecords.Record(state.Kind);
             if (scratchTool != null) Destroy(scratchTool);
             RestoreControls(); state.Finish();
@@ -496,7 +528,13 @@ namespace DeadLetter.Endings
             for (int i=0;i<oldCanvases.Length;i++) if (oldCanvases[i]!=null) oldCanvases[i].enabled=canvasStates[i];
             if (overlay != null) overlay.enabled=false;
         }
-        private void OnDisable() { StopAllCoroutines(); RestoreControls(); }
+        private void OnDisable()
+        {
+            StopAllCoroutines();
+            creditsPlaying = false;
+            if (credits != null) credits.Hide();
+            RestoreControls();
+        }
         private void BuildOverlay()
         {
             var go = new GameObject("Ending overlay",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler));
@@ -509,8 +547,44 @@ namespace DeadLetter.Endings
             title.font=Resources.Load<TMP_FontAsset>("UI/Fonts/GalmuriMono11/GalmuriMono11 TMP"); title.fontSize=44; title.color=new Color(.95f,.91f,.82f); title.raycastTarget=false;
             skip=Child<TextMeshProUGUI>("Repeat viewing skip",go.transform); Stretch(skip.rectTransform); skip.rectTransform.offsetMin=new Vector2(20,35); skip.rectTransform.offsetMax=new Vector2(-20,-20);
             skip.font=title.font; skip.fontSize=20; skip.alignment=TextAlignmentOptions.BottomRight; skip.raycastTarget=false;
+            var creditsRoot = new GameObject("EndingCreditsCanvas", typeof(RectTransform), typeof(EndingCreditsController));
+            creditsRoot.transform.SetParent(go.transform, false);
+            credits = creditsRoot.GetComponent<EndingCreditsController>();
+            credits.Build(title.font);
             overlay.enabled=false;
         }
+#if UNITY_EDITOR
+        public bool PreviewCreditsPage(int index)
+        {
+            if (index < 0 || index > 1 || IsBusy || returning || credits == null) return false;
+            if (!previewCredits) CaptureControls();
+            cover.sprite = null;
+            cover.color = Color.black;
+            title.text = skip.text = "";
+            credits.ShowPreview(index);
+            previewCredits = true;
+            StartCoroutine(CaptureCreditsPreview(index));
+            return true;
+        }
+
+        public void CloseCreditsPreview()
+        {
+            if (!previewCredits) return;
+            previewCredits = false;
+            credits.Hide();
+            RestoreControls();
+        }
+
+        private IEnumerator CaptureCreditsPreview(int index)
+        {
+            yield return new WaitForEndOfFrame();
+            yield return new WaitForEndOfFrame();
+            string folder = System.IO.Path.Combine(System.IO.Directory.GetParent(Application.dataPath).FullName,
+                "Docs", "EndingCreditsPreview");
+            System.IO.Directory.CreateDirectory(folder);
+            ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(folder, $"Page0{index + 1}.png"));
+        }
+#endif
         private static T Child<T>(string label, Transform parent) where T : Component
         { var go=new GameObject(label,typeof(RectTransform),typeof(T)); go.transform.SetParent(parent,false); return go.GetComponent<T>(); }
         private static void Stretch(RectTransform rect) { rect.anchorMin=Vector2.zero; rect.anchorMax=Vector2.one; rect.offsetMin=rect.offsetMax=Vector2.zero; }

@@ -43,6 +43,7 @@ namespace DeadLetter.Editor
         private static void BackupRecords()
         {
             if(SessionState.GetBool(Snapshot+"active",false))return;
+            Directory.CreateDirectory("tmp");
             foreach(string key in new[]{EndingRecords.NormalKey,EndingRecords.TrueKey})
             { SessionState.SetBool(Snapshot+key+"exists",PlayerPrefs.HasKey(key)); SessionState.SetInt(Snapshot+key,PlayerPrefs.GetInt(key)); }
             SessionState.SetBool(Snapshot+"active",true);
@@ -50,6 +51,7 @@ namespace DeadLetter.Editor
         public static void RestoreRecords()
         {
             if(!SessionState.GetBool(Snapshot+"active",false))return;
+            Directory.CreateDirectory("tmp");
             File.AppendAllText("tmp/ending-play-results.txt",$"Before test restore: scene={SceneManager.GetActiveScene().name}, normalSeen={EndingRecords.HasSeen(EndingKind.Normal)}, trueSeen={EndingRecords.HasSeen(EndingKind.True)}\n");
             foreach(string key in new[]{EndingRecords.NormalKey,EndingRecords.TrueKey})
                 if(SessionState.GetBool(Snapshot+key+"exists",false)) PlayerPrefs.SetInt(key,SessionState.GetInt(Snapshot+key,0)); else PlayerPrefs.DeleteKey(key);
