@@ -27,7 +27,7 @@ namespace DeadLetter.Interaction
             SceneManager.sceneLoaded += (s, m) =>
             {
                 var fixes = FindAnyObjectByType<DeadLetterRuntimeFixes>();
-                if (fixes != null) { fixes.glassDone = false; fixes.conveyorDone = false; fixes.hiddenRoomDone = false; fixes.identityReachDone = false; fixes.openingsDone = false; fixes.conveyorReachDone = false; Report.Clear(); hiddenTries = 0; fixes.nextCheck = 0f; }
+                if (fixes != null) { fixes.glassDone = false; fixes.conveyorDone = false; fixes.hiddenRoomDone = false; fixes.identityReachDone = false; fixes.openingsDone = false; fixes.conveyorReachDone = false; fixes.counterGuardDone = false; fixes.doorVisualDone = false; Report.Clear(); hiddenTries = 0; fixes.nextCheck = 0f; }
             };
         }
 
@@ -52,6 +52,10 @@ namespace DeadLetter.Interaction
                 conveyorReachDone = WidenReach("Day2ConveyorTerminal");   // (v138) 컨베이어 단말기는 2일차부터 켜져서 따로 기다림
             if (!openingsDone)
                 openingsDone = BuildConveyorOpenings();
+            if (!counterGuardDone)
+                counterGuardDone = RoomLightGuard.Setup("Counter Hall Door", "Counter Warm Light");
+            if (!doorVisualDone)
+                doorVisualDone = ReportAroundCounterDoor();
         }
 
         /// <summary>
@@ -264,7 +268,39 @@ namespace DeadLetter.Interaction
 
         // ---------------- (v137) 컨베이어 양쪽 끝 검은 입출구 (실행 중에 직접 만듦) ----------------
 
-        private bool openingsDone, conveyorReachDone;
+        private bool openingsDone, conveyorReachDone, counterGuardDone, doorVisualDone;
+
+        /// <summary>
+        /// (v150) v148 의 '문 모델 위치 맞춤'은 엉뚱하게 창구 바깥 문을 옮겨서 뺐음.
+        /// 대신 창구 안쪽 문 주변(문 중심 ±1.6m)에 보이는 물체들을 진단에 적음 → 깜빡이는 겹친 면을 찾는 용도
+        /// </summary>
+        private static bool ReportAroundCounterDoor()
+        {
+            HingedDoor door = null;
+            foreach (HingedDoor d in FindObjectsByType<HingedDoor>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (d.name.StartsWith("Counter Hall Door")) { door = d; break; }
+            if (door == null) return false;
+            Vector3 c = door.WorldCenter;
+            var area = new Bounds(c, new Vector3(3.2f, 3.2f, 3.2f));
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"[창구 문 주변] 문 '{door.name}' 가운데 {c} (문 열림 {door.IsOpenOrMoving})");
+            int k = 0;
+            foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
+                Bounds b = r.bounds;
+                if (!b.Intersects(area)) continue;
+                if (b.size.magnitude > 60f) { sb.AppendLine($"  (큰 모델) '{r.name}' {b.min}~{b.max}"); continue; }
+                string mat = r.sharedMaterial != null ? r.sharedMaterial.name : "-";
+                sb.AppendLine($"  '{r.name}' (부모 '{(r.transform.parent != null ? r.transform.parent.name : "-")}') {b.min:F2}~{b.max:F2} 재질 {mat}");
+                if (++k >= 40) break;
+            }
+            foreach (Light l in FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (l.type != LightType.Directional && Vector3.Distance(l.transform.position, c) < l.range + 1f)
+                    sb.AppendLine($"  조명 '{l.name}' {l.transform.position:F1} 범위 {l.range:0.0} 켜짐 {l.enabled} 그림자 {l.shadows}");
+            Note(sb.ToString().TrimEnd());
+            return true;
+        }
 
         /// <summary>(v138) 진단 내용 (개발자 모드 '진단 내용 복사' 버튼으로 복사)</summary>
         public static readonly System.Text.StringBuilder Report = new();
@@ -588,6 +624,108 @@ namespace DeadLetter.Interaction
                 if (!col.transform.IsChildOf(self) && !(col is CharacterController)) return false;
             // 바닥이 있어야 함
             return Physics.Raycast(c, Vector3.down, size.extents.y + 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        }
+    }
+
+    /// <summary>
+    /// (v147) 복도를 걸을 때 창구 문 옆으로 창구 방 조명이 새어 나와 깜빡이던 것.
+    /// 창구 조명(그림자 있는 주 조명 + 그림자 없는 보조광)이 벽을 넘어 복도까지 닿는데,
+    /// 그림자는 거리에 따라 꺼졌다 켜졌다 해서 걸을 때 문 옆으로 빛이 새는 것처럼 깜빡였음.
+    /// → 문이 닫혀 있고 플레이어가 복도 쪽에 있으면 그 방 조명을 끔 (문이 열리거나 방 안에 들어가면 다시 켬).
+    /// </summary>
+    public sealed class RoomLightGuard : MonoBehaviour
+    {
+        private DeadLetter.Interaction.HingedDoor door;
+        private readonly List<Light> lights = new();
+        private Vector3 doorPos, roomDir;
+        private Transform player;
+        private bool lit = true;
+        private GameObject backing;   // (v151) 문 뒤 검은 판
+
+        public static bool Setup(string doorPrefix, string lightPrefix)
+        {
+            HingedDoor found = null;
+            foreach (HingedDoor d in FindObjectsByType<HingedDoor>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                for (Transform t = d.transform; t != null; t = t.parent)
+                    if (t.name.StartsWith(doorPrefix)) { found = d; break; }
+                if (found != null) break;
+            }
+            var ls = new List<Light>();
+            foreach (Light l in FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (l.name.StartsWith(lightPrefix) && l.type != LightType.Directional) ls.Add(l);
+            if (found == null || ls.Count == 0) return false;
+            var go = new GameObject("Room Light Guard (" + lightPrefix + ")");
+            var g = go.AddComponent<RoomLightGuard>();
+            g.door = found;
+            g.lights.AddRange(ls);
+            Vector3 c = Vector3.zero;
+            foreach (Light l in ls) c += l.transform.position;
+            c /= ls.Count;
+            // 문 위치: 문 경첩 기준이면 한쪽으로 치우치므로 문짝(렌더러) 가운데
+            Bounds db = new(found.transform.position, Vector3.zero);
+            foreach (Renderer r in found.GetComponentsInChildren<Renderer>()) db.Encapsulate(r.bounds);
+            g.doorPos = db.center;
+            Vector3 dir = c - g.doorPos; dir.y = 0f;
+            g.roomDir = dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.back;
+            g.MakeBacking(db);
+            Debug.Log($"[RoomLightGuard] '{lightPrefix}' 조명 {ls.Count}개, 문 '{found.name}' 기준으로 복도 쪽에서는 끔");
+            return true;
+        }
+
+        private void LateUpdate()
+        {
+            if (door == null) { Destroy(gameObject); return; }
+            if (player == null)
+            {
+                var fpc = FindAnyObjectByType<DeadLetter.Player.FirstPersonController>();
+                if (fpc == null) return;
+                player = fpc.transform;
+            }
+            Vector3 to = player.position - doorPos; to.y = 0f;
+            bool roomSide = Vector3.Dot(to, roomDir) > -0.25f;   // 문턱 25cm 앞부터는 방 쪽으로 봄
+            bool want = roomSide || door.IsOpenOrMoving;
+            if (want == lit) return;
+            lit = want;
+            foreach (Light l in lights) if (l != null) l.enabled = want;
+            if (backing != null) backing.SetActive(!want);
+        }
+
+        /// <summary>
+        /// (v151) 걸을 때 창구 문 옆에 가는 밝은 세로줄이 깜빡이던 것: 문짝과 문틀 사이 아주 가는 틈으로
+        /// 창구 방 안(밝은 면)이 보였다 안 보였다 함. → 복도 쪽에서 문이 닫혀 있을 때 문 바로 뒤(방 쪽)에
+        /// 문틀보다 조금 큰 검은 판을 세워 틈으로 보이는 것을 검게 막음. 문이 열리거나 방 안에 있으면 치움.
+        /// </summary>
+        private void MakeBacking(Bounds leaf)
+        {
+            backing = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            backing.name = "Counter Door Gap Backing";
+            Destroy(backing.GetComponent<Collider>());
+            bool alongX = leaf.size.x >= leaf.size.z;          // 문짝이 넓은 방향 = 벽 방향
+            float thick = alongX ? leaf.size.z : leaf.size.x;
+            float wide = (alongX ? leaf.size.x : leaf.size.z) + 0.5f;
+            float floorY = leaf.min.y - 0.25f;
+            float h = leaf.size.y + 0.6f;
+            Vector3 pos = doorPos + roomDir * (thick * 0.5f + 0.06f);
+            pos.y = floorY + h * 0.5f;
+            backing.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(roomDir, Vector3.up));
+            backing.transform.localScale = new Vector3(wide, h, 0.02f);
+            Shader sh = Shader.Find("DeadLetter/FlatDark");
+            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            var mat = new Material(sh);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.black);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.black);
+            if (mat.HasProperty("_SelfBrightness")) mat.SetFloat("_SelfBrightness", 0f);
+            var mr = backing.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            backing.SetActive(false);
+        }
+
+        private void OnDestroy()
+        {
+            foreach (Light l in lights) if (l != null) l.enabled = true;
         }
     }
 }

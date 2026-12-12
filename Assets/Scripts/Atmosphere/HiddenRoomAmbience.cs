@@ -24,6 +24,7 @@ namespace DeadLetter.Atmosphere
         // (v113) 실제 방 바닥 구역 (방 본체 + 문까지 이어진 통로). 방 모델의 사각 경계는 'ㄱ'자 통로 때문에
         //        옆 작업실(우체통 쪽)까지 덮어서, 거기 서기만 해도 하얗게 빛나던 문제 → 바닥 구역으로만 판정
         private readonly System.Collections.Generic.List<Bounds> zones = new();
+        private Vector3 closedDoorCenter; private bool hasClosedCenter;
         private bool roomFound;
         private float nextScan;
         private Transform player;
@@ -72,7 +73,7 @@ namespace DeadLetter.Atmosphere
 
         private void ResetForScene()
         {
-            roomFound = false; sealedIn = false; k = 0f; player = null; door = null; nextScan = 0f;
+            roomFound = false; sealedIn = false; hasClosedCenter = false; k = 0f; player = null; door = null; nextScan = 0f;
             RestoreSsao();
             roomRenderers.Clear(); appliedSelf = -1f; shell = null; shellTex = null; shellFlat = false;
             RestoreOuter(); outerRenderers.Clear();
@@ -105,10 +106,26 @@ namespace DeadLetter.Atmosphere
             Bounds deep = zones[0];
             float sh = Mathf.Min(1.0f, Mathf.Min(deep.size.x, deep.size.z) * 0.25f);
             deep.Expand(new Vector3(-sh * 2f, 0f, -sh * 2f));
-            if (!sealedIn && door != null && p.x > deep.min.x && p.x < deep.max.x && p.z > deep.min.z && p.z < deep.max.z)
+            // (v149) 방 깊숙이 들어가기 전(통로·방 입구)에 뒤돌아 문을 열 수 있던 것:
+            //  문 안쪽(방 쪽)으로 35cm 이상 들어와 있고 문이 닫혀 있으면 바로 봉인 (안에서는 문이 안 열림)
+            bool pastDoor = false;
+            if (door != null)
+            {
+                // 문이 열리면 문짝 가운데가 움직이므로, 닫혀 있을 때의 가운데를 기억해서 씀 (없으면 경첩 위치)
+                if (!door.IsOpenOrMoving) { closedDoorCenter = door.WorldCenter; hasClosedCenter = true; }
+                Vector3 dc = hasClosedCenter ? closedDoorCenter : door.transform.position;
+                Vector3 toRoom = zones[0].center - dc; toRoom.y = 0f;
+                Vector3 toP = p - dc; toP.y = 0f;
+                pastDoor = toRoom.sqrMagnitude > 0.01f && Vector3.Dot(toP, toRoom.normalized) > 0.25f && InZones(p, 0.05f);
+            }
+            bool deepIn = p.x > deep.min.x && p.x < deep.max.x && p.z > deep.min.z && p.z < deep.max.z;
+            // 개발자 모드로 문을 풀었더라도(DebugUnseal) 안에 들어오면 다시 봉인
+            // (v152) 문이 열려 있어도 발을 들이는 순간(문 안쪽 25cm) 바로 봉인 → 문 열기/닫기 표시가 안 뜨고 문이 닫힘
+            if (door != null && (!sealedIn || door.CanInteract(null)) && (deepIn || pastDoor))
             {
                 sealedIn = true;
                 door.SealShut();
+                door.SetLocked(true);
                 Debug.Log("[HiddenRoom] 비밀의 방에 들어옴 → 문 닫힘·잠김 (탈출 불가)");
             }
 

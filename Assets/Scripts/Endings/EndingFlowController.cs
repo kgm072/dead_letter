@@ -640,7 +640,9 @@ namespace DeadLetter.Endings
             title=Child<TextMeshProUGUI>("Ending title",go.transform); Stretch(title.rectTransform); title.alignment=TextAlignmentOptions.Center;
             title.font=Resources.Load<TMP_FontAsset>("UI/Fonts/GalmuriMono11/GalmuriMono11 TMP"); title.fontSize=44; title.color=new Color(.95f,.91f,.82f); title.raycastTarget=false;
             skip=Child<TextMeshProUGUI>("Repeat viewing skip",go.transform); Stretch(skip.rectTransform); skip.rectTransform.offsetMin=new Vector2(20,35); skip.rectTransform.offsetMax=new Vector2(-20,-20);
-            skip.font=title.font; skip.fontSize=20; skip.alignment=TextAlignmentOptions.BottomRight; skip.raycastTarget=false;
+            // (v147) 건너뛰기 안내는 게임 속 도트 글꼴(Galmuri)
+            TMP_FontAsset pixelFont = Resources.Load<TMP_FontAsset>("UI/Fonts/GalmuriMono11/GalmuriMono11 TMP");
+            skip.font = pixelFont != null ? pixelFont : title.font; skip.fontSize=20; skip.alignment=TextAlignmentOptions.BottomRight; skip.raycastTarget=false;
             var creditsRoot = new GameObject("EndingCreditsCanvas", typeof(RectTransform), typeof(EndingCreditsController));
             creditsRoot.transform.SetParent(go.transform, false);
             credits = creditsRoot.GetComponent<EndingCreditsController>();

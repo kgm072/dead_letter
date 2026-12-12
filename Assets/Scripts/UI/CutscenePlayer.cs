@@ -215,6 +215,7 @@ namespace DeadLetter.UI
             if (canSkip != null && canSkip())
             {
                 hintStyle ??= new GUIStyle { alignment = TextAnchor.LowerRight };
+                hintStyle.font = PaperUI.Pixel;   // (v147) 게임 속 도트 글꼴(Galmuri)
                 hintStyle.fontSize = Mathf.RoundToInt(Screen.height * 0.019f);
                 hintStyle.normal.textColor = new Color(0.9f, 0.87f, 0.8f, 0.55f + 0.45f * Mathf.Clamp01(held / SkipHold));
                 string t = held > 0f ? $"ESC 길게 눌러 건너뛰기  {Mathf.Clamp01(held / SkipHold) * 100f:0}%" : "ESC 길게 눌러 건너뛰기";
