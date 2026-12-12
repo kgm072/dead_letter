@@ -17,6 +17,8 @@ namespace DeadLetter.UI
         public const string Thunk = "StampThunk";
         /// <summary>종이 넘기는 소리 — ESC·TAB 으로 종이 창을 열고 닫을 때</summary>
         public const string Flip = "PaperFlip";
+        /// <summary>(v155) 컴퓨터(신원 확인 단말기) '삑' 전자음 — wav 가 없으면 코드로 만든 소리</summary>
+        public const string Key = "TermKey";
         private static float lastFlipTime = -1f;
 
         private static AudioSource source;
@@ -41,8 +43,33 @@ namespace DeadLetter.UI
         private static AudioClip Get(string name)
         {
             if (!clips.TryGetValue(name, out AudioClip c) || c == null)
-                clips[name] = c = Resources.Load<AudioClip>("DeadLetter/SFX/" + name);
+            {
+                c = Resources.Load<AudioClip>("DeadLetter/SFX/" + name);
+                if (c == null && name == Key) c = MakeKeyClick();
+                clips[name] = c;
+            }
             return c;
+        }
+
+        /// <summary>(v155) 옛날 컴퓨터 '삑' 전자음 (짧은 사각파 + 부드러운 시작·끝)</summary>
+        private static AudioClip MakeKeyClick()
+        {
+            const int sr = 44100;
+            const float freq = 1046f;   // 높은 '도' 근처
+            int n = (int)(sr * 0.085f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float ph = t * freq;
+                // 사각파에 가까운 소리(홀수 배음 몇 개) → 옛날 컴퓨터 삑 소리
+                float w = Mathf.Sin(2f * Mathf.PI * ph) + Mathf.Sin(6f * Mathf.PI * ph) / 3f + Mathf.Sin(10f * Mathf.PI * ph) / 5f;
+                float env = Mathf.Clamp01(t / 0.004f) * Mathf.Clamp01((n - i) / (sr * 0.012f));
+                d[i] = w * env * 0.22f;
+            }
+            var clip = AudioClip.Create(Key, n, 1, sr, false);
+            clip.SetData(d, 0);
+            return clip;
         }
 
         private static float SfxVolume => Mathf.Clamp01(PlayerPrefs.GetFloat("dead_letter.sfx_volume", 0.75f));

@@ -67,11 +67,11 @@ namespace DeadLetter.UI
             if (closeAt > 0f && Time.unscaledTime >= closeAt) { closeAt = -1f; Close(); return; }
             if (keyboard == null || Time.frameCount == openedFrame) return;
             if (keyboard.escapeKey.wasPressedThisFrame)
-                Close();
+            { UiSfx.Play(UiSfx.Key, 0.9f); Close(); }
             else if (keyboard.f1Key.wasPressedThisFrame)
-                LookUpIdentity();
+            { UiSfx.Play(UiSfx.Key, 0.9f); LookUpIdentity(); }
             else if (keyboard.f2Key.wasPressedThisFrame)
-                ConfirmIdentity();
+            { UiSfx.Play(UiSfx.Key, 0.9f); ConfirmIdentity(); }
         }
 
         public void Open()
@@ -286,7 +286,9 @@ namespace DeadLetter.UI
                 PaperUI.Frame(r, col, 2f);
                 PaperUI.Text(r, label, PaperUI.Serif, 18f, col, TextAnchor.MiddleCenter);
             }
-            return enabled && PaperUI.Click(r);
+            // (v155) 컴퓨터 화면이라 종이 소리 대신 '삑' 전자음
+            if (enabled && PaperUI.Click(r, false)) { UiSfx.Play(UiSfx.Key, 0.9f); return true; }
+            return false;
         }
 
         private TextMeshProUGUI FindLabel(string labelName)
